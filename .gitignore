@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+.env
+
+# Notebooks et systeme
+.ipynb_checkpoints/
+.DS_Store
+
+# Donnees brutes et intermediaires (les .gitkeep sont conserves)
+data/raw/*
+!data/raw/.gitkeep
+data/interim/*
+!data/interim/.gitkeep
+
+# Fichiers geospatiaux lourds
+data/raw/**/*.tif
+data/raw/**/*.tiff
+data/raw/**/*.pbf
+data/raw/**/*.gpkg
+data/interim/**/*.tif
+data/interim/**/*.tiff
+data/interim/**/*.pbf
+data/interim/**/*.gpkg
+
+# Document de cahier des charges (hors depot)
+Cahier_des_charges_Territoires_oublies.pdf

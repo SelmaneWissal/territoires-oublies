@@ -1,0 +1,25 @@
+name: Data check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  data-check:
+    name: data-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifie la présence du fichier des sources
+        run: test -f docs/sources.md
+
+      - name: Vérifie la taille des fichiers traités
+        run: |
+          if find data/processed -type f ! -name .gitkeep -size +50M | grep -q .; then
+            echo "Un fichier de data/processed dépasse 50 Mo."
+            exit 1
+          fi
+          echo "Tous les fichiers de data/processed font moins de 50 Mo."

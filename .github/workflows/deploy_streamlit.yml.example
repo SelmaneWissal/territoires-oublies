@@ -1,0 +1,20 @@
+# Piste de déploiement (non activé).
+# Le déploiement recommandé reste Streamlit Community Cloud depuis main.
+#
+# name: Deploy Streamlit (piste)
+#
+# on:
+#   workflow_dispatch:
+#
+# permissions:
+#   contents: read
+#
+# jobs:
+#   deploy:
+#     runs-on: ubuntu-latest
+#     steps:
+#       - uses: actions/checkout@v4
+#       - name: Vérifier l'entrée de l'application
+#         run: test -f app/app.py
+#       - name: Afficher la procédure manuelle
+#         run: echo "Voir README.md > Déploiement (Streamlit Community Cloud)."
