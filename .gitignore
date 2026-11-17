@@ -11,12 +11,23 @@ __pycache__/
 # Notebooks et systeme
 .ipynb_checkpoints/
 .DS_Store
+~$*
+*.tmp
 
 # Donnees brutes et intermediaires (les .gitkeep sont conserves)
 data/raw/*
 !data/raw/.gitkeep
 data/interim/*
 !data/interim/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# Sorties et visualisations (reproductibles)
+outputs/*
+!outputs/.gitkeep
+
+# Rapports d'etape internes
+docs/rapport_*.md
 
 # Fichiers geospatiaux lourds
 data/raw/**/*.tif
