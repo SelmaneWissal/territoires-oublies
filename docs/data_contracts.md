@@ -47,11 +47,21 @@ n'est versionnée (voir `.gitignore`) ; les chemins indiquent où les régénér
 | `pop_hors_seuil_sante` | float | Population au-delà du seuil santé | WorldPop | OK |
 | `part_hors_seuil_ecole` | float | Part de population hors seuil école | calculé | OK |
 | `part_hors_seuil_sante` | float | Part de population hors seuil santé | calculé | OK |
+| `taux_couverture_osm` | float | Taux de couverture OSM vs listes officielles (F13) | calculé | OK |
 | `score_priorite` | float | Score normalisé entre 0 et 1 | calculé | à définir |
 | `profil` | string | Profil issu du K-means | calculé | à définir |
 
 Les seuils d'accès proviennent de `config.yaml` (`seuils_minutes`) : école à pied
 (30-45 min), santé en véhicule (30-60 min).
+
+L'offre de services (destinations) combine les POI OSM nettoyés
+(`data/interim/poi_ecoles_sante_propres.geojson`) et les points officiels
+géolocalisés du géoportail
+(`data/processed/coordonnees_administrations_al_hoceima.csv`). Le réseau routier
+consommé est celui nettoyé à l'étape 1
+(`data/interim/routes_al_hoceima_propres.parquet`), avec repli sur le brut OSM si
+absent. Le taux de couverture OSM (`taux_couverture_osm`) provient de
+`data/processed/completude_osm_communes.csv`.
 
 ## 4. Contrôles de qualité
 

@@ -11,9 +11,11 @@ Chaine :
 1. Construire le graphe multimodal depuis les troncons OSM nettoyes (Etape 1).
 2. Projeter chaque cellule de population (WorldPop) sur le noeud le plus proche
    et ponderer par la population.
-3. Projeter les services (POI OSM) sur le graphe.
+3. Projeter les services sur le graphe : POI OSM + points officiels geolocalises
+   (geoportail), afin de couvrir l'offre au mieux.
 4. Calculer le temps minimal pour les 4 combinaisons mode x service.
-5. Agreger par commune : temps moyen pondere, population hors seuil, couverture.
+5. Agreger par commune : temps moyen pondere, population hors seuil, couverture
+   et taux de completude OSM vs listes officielles (exigence F13).
 """
 
 from __future__ import annotations
@@ -39,10 +41,15 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 ROUTES_PARQUET = Path("data/raw/osm/routes_al_hoceima.parquet")
+ROUTES_PROPRES = Path("data/interim/routes_al_hoceima_propres.parquet")
 POI_PROPRES = Path("data/interim/poi_ecoles_sante_propres.geojson")
 ZONE_GEOJSON = Path("data/processed/limites_communes_al_hoceima.geojson")
 WORLDPOP_TIF = Path("data/raw/worldpop/mar_ppp_2020.tif")
 ETABLISSEMENTS_CSV = Path("data/processed/etablissements_officiels_al_hoceima.csv")
+COORDONNEES_OFFICIELLES = Path(
+    "data/processed/coordonnees_administrations_al_hoceima.csv"
+)
+COMPLETUDE_CSV = Path("data/processed/completude_osm_communes.csv")
 
 SORTIE_CSV = Path("data/processed/communes_accessibilite.csv")
 SORTIE_GEOJSON = Path("data/processed/communes_accessibilite.geojson")
@@ -50,10 +57,43 @@ SORTIE_GEOJSON = Path("data/processed/communes_accessibilite.geojson")
 MODES = {"marche": "temps_marche_min", "vehicule": "temps_vehicule_min"}
 SERVICES = ("ecole", "sante")
 
+MOTS_ECOLE = (
+    "ecole",
+    "école",
+    "lycee",
+    "lycée",
+    "college",
+    "collège",
+    "scolaire",
+    "faculte",
+    "faculté",
+    "primaire",
+    "institut",
+)
+MOTS_SANTE = (
+    "sante",
+    "santé",
+    "hopital",
+    "hôpital",
+    "medical",
+    "médical",
+    "dispensaire",
+    "clinique",
+)
 
-def charger_graphe(chemin: Path = ROUTES_PARQUET) -> nx.MultiDiGraph:
+
+def _resoudre_routes(chemin: Optional[Path] = None) -> Path:
+    """Retourne le reseau nettoye (Etape 1) si present, sinon le brut OSM."""
+    if chemin is not None:
+        return Path(chemin)
+    if ROUTES_PROPRES.exists():
+        return ROUTES_PROPRES
+    return ROUTES_PARQUET
+
+
+def charger_graphe(chemin: Optional[Path] = None) -> nx.MultiDiGraph:
     """Construit le graphe multimodal a partir des troncons OSM nettoyes."""
-    chemin = Path(chemin)
+    chemin = _resoudre_routes(chemin)
     if not chemin.exists():
         raise FileNotFoundError(
             f"Reseau OSM introuvable : {chemin}. Executez d'abord 'make run' "
@@ -116,10 +156,64 @@ def projeter_demande(G: nx.MultiDiGraph, cellules: gpd.GeoDataFrame) -> pd.DataF
     return agrege
 
 
+def _classer_service(libelle: str) -> Optional[str]:
+    """Devine le type de service (ecole / sante) a partir d'un libelle."""
+    texte = str(libelle).lower()
+    if any(mot in texte for mot in MOTS_SANTE):
+        return "sante"
+    if any(mot in texte for mot in MOTS_ECOLE):
+        return "ecole"
+    return None
+
+
+def charger_services_officiels(
+    chemin: Path = COORDONNEES_OFFICIELLES,
+) -> gpd.GeoDataFrame:
+    """Charge les points officiels geolocalises (geoportail) classes par service.
+
+    Les listes officielles d'etablissements (``ETABLISSEMENTS_CSV``) ne portent
+    pas de coordonnees ; on utilise donc le fichier de coordonnees du geoportail
+    pour completer l'offre OSM.
+    """
+    chemin = Path(chemin)
+    if not chemin.exists():
+        logger.warning("Coordonnees officielles absentes : %s", chemin)
+        return gpd.GeoDataFrame(
+            {"categorie_service": [], "source": []},
+            geometry=[],
+            crs="EPSG:4326",
+        )
+    df = pd.read_csv(chemin)
+    col_lon = next((c for c in df.columns if c.lower() == "longitude"), None)
+    col_lat = next((c for c in df.columns if c.lower() == "latitude"), None)
+    col_nom = next(
+        (c for c in df.columns if "nom" in c.lower()),
+        df.columns[0],
+    )
+    if col_lon is None or col_lat is None:
+        logger.warning("Colonnes de coordonnees introuvables dans %s", chemin)
+        return gpd.GeoDataFrame(
+            {"categorie_service": [], "source": []}, geometry=[], crs="EPSG:4326"
+        )
+    df = df.dropna(subset=[col_lon, col_lat])
+    df["categorie_service"] = df[col_nom].map(_classer_service)
+    df = df.dropna(subset=["categorie_service"])
+    gdf = gpd.GeoDataFrame(
+        df[["categorie_service", col_nom]].rename(columns={col_nom: "nom"}),
+        geometry=gpd.points_from_xy(df[col_lon], df[col_lat]),
+        crs="EPSG:4326",
+    )
+    gdf["source"] = "officiel"
+    logger.info("Services officiels geolocalises : %d", len(gdf))
+    return gdf
+
+
 def projeter_services(
-    G: nx.MultiDiGraph, chemin_poi: Path = POI_PROPRES
+    G: nx.MultiDiGraph,
+    chemin_poi: Path = POI_PROPRES,
+    chemin_officiel: Optional[Path] = COORDONNEES_OFFICIELLES,
 ) -> Dict[str, List[int]]:
-    """Projette les POI OSM (ecoles, sante) sur les noeuds du graphe."""
+    """Projette les services (POI OSM + points officiels) sur le graphe."""
     chemin_poi = Path(chemin_poi)
     if not chemin_poi.exists():
         raise FileNotFoundError(
@@ -130,8 +224,17 @@ def projeter_services(
     if poi.crs is None:
         poi = poi.set_crs("EPSG:4326")
     poi = poi.to_crs("EPSG:4326")
-    points = poi.copy()
+    points = poi[["categorie_service", "geometry"]].copy()
     points["geometry"] = points.geometry.representative_point()
+    points["source"] = "osm"
+
+    if chemin_officiel is not None:
+        officiels = charger_services_officiels(chemin_officiel).to_crs("EPSG:4326")
+        if not officiels.empty:
+            points = pd.concat(
+                [points, officiels[["categorie_service", "source", "geometry"]]],
+                ignore_index=True,
+            )
 
     services: Dict[str, List[int]] = {}
     for service in SERVICES:
@@ -144,7 +247,7 @@ def projeter_services(
         )
         services[service] = list(np.atleast_1d(noeuds))
     logger.info(
-        "Services projetes : %d ecoles, %d sante",
+        "Services projetes : %d ecoles, %d sante (OSM + officiel)",
         len(services.get("ecole", [])),
         len(services.get("sante", [])),
     )
@@ -246,6 +349,39 @@ def _commune_par_noeud(
     return jointure[["noeud", "commune"]]
 
 
+def _normaliser_commune(nom: object) -> str:
+    """Normalise un libelle de commune pour les jointures."""
+    import re
+    import unicodedata
+
+    texte = unicodedata.normalize("NFKD", str(nom))
+    texte = "".join(c for c in texte if not unicodedata.combining(c))
+    texte = re.sub(r"[^a-z0-9]+", " ", texte.lower())
+    return re.sub(r"\s+", " ", texte).strip()
+
+
+def charger_completude(chemin: Path = COMPLETUDE_CSV) -> Optional[pd.DataFrame]:
+    """Charge le taux de couverture OSM vs listes officielles (F13), si present."""
+    chemin = Path(chemin)
+    if not chemin.exists():
+        logger.warning("Controle de completude F13 absent : %s", chemin)
+        return None
+    df = pd.read_csv(chemin)
+    col_commune = next(
+        (c for c in df.columns if "commune" in c.lower() and "norm" not in c.lower()),
+        df.columns[0],
+    )
+    col_taux = next(
+        (c for c in df.columns if "taux" in c.lower() or "couverture" in c.lower()),
+        None,
+    )
+    if col_taux is None:
+        return None
+    df = df.rename(columns={col_commune: "commune", col_taux: "taux_couverture_osm"})
+    df["_cle"] = df["commune"].map(_normaliser_commune)
+    return df[["_cle", "taux_couverture_osm"]]
+
+
 def construire_tableau_accessibilite(
     G: nx.MultiDiGraph,
     gdf_zone: gpd.GeoDataFrame,
@@ -276,23 +412,28 @@ def construire_tableau_accessibilite(
 
     population = demande.groupby("commune")["population"].sum().rename("population")
     resultat = resultat.join(population)
-    return resultat.reset_index()
+    resultat = resultat.reset_index()
+
+    completude = charger_completude()
+    if completude is not None:
+        resultat["_cle"] = resultat["commune"].map(_normaliser_commune)
+        resultat = resultat.merge(completude, on="_cle", how="left").drop(
+            columns="_cle"
+        )
+    return resultat
 
 
-def _etendue_zone() -> Tuple[gpd.GeoDataFrame, Optional[gpd.GeoDataFrame]]:
-    """Charge la zone d'etude et, si presente, les listes officielles (F13)."""
+def _etendue_zone() -> gpd.GeoDataFrame:
+    """Charge la zone d'etude (limites communales)."""
     gdf_zone = gpd.read_file(ZONE_GEOJSON)
     if gdf_zone.crs is None:
         gdf_zone = gdf_zone.set_crs("EPSG:4326")
-    officiel = None
-    if ETABLISSEMENTS_CSV.exists():
-        officiel = pd.read_csv(ETABLISSEMENTS_CSV)
-    return gdf_zone, officiel
+    return gdf_zone
 
 
 def executer_accessibilite() -> pd.DataFrame:
     """Execute la chaine complete de l'Etape 2 et exporte les resultats."""
-    gdf_zone, _ = _etendue_zone()
+    gdf_zone = _etendue_zone()
     G = charger_graphe()
     cellules = extraire_cellules_population(gdf_zone)
     services = projeter_services(G)
