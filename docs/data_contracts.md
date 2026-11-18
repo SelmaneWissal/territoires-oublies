@@ -30,19 +30,38 @@ n'est versionnée (voir `.gitignore`) ; les chemins indiquent où les régénér
 ## 3. Jeu de données final (étapes 2 à 4)
 
 - **Nom** : `communes_accessibilite`
-- **Format** : GeoJSON + CSV
+- **Format** : GeoJSON + CSV (`data/processed/communes_accessibilite.{csv,geojson}`)
 - **Granularité** : commune (zone pilote : Al Hoceima)
-- **CRS** : EPSG:32630
-- **Clé primaire** : `code_commune` (code HCP)
+- **CRS** : EPSG:32630 (GeoJSON en EPSG:4326)
+- **Clé primaire** : `commune` (nom de commune ; à aligner sur `code_commune` HCP)
 
 | Champ | Type | Définition | Source | Statut |
 | --- | --- | --- | --- | --- |
-| `code_commune` | string | Identifiant communal HCP | HCP | OK |
-| `temps_ecole_min` | float | Temps jusqu'à l'école la plus proche | OSM + réseau | à définir |
-| `temps_sante_min` | float | Temps jusqu'au centre de santé le plus proche | OSM + réseau | à définir |
-| `pop_hors_seuil` | int | Population au-delà du seuil d'accès | WorldPop | à définir |
+| `commune` | string | Nom de la commune | HCP | OK |
+| `population` | float | Population WorldPop agrégée | WorldPop | OK |
+| `temps_ecole_marche_min` | float | Temps moyen pondéré vers l'école (marche) | OSM + réseau | OK |
+| `temps_ecole_vehicule_min` | float | Temps moyen pondéré vers l'école (véhicule) | OSM + réseau | OK |
+| `temps_sante_marche_min` | float | Temps moyen pondéré vers la santé (marche) | OSM + réseau | OK |
+| `temps_sante_vehicule_min` | float | Temps moyen pondéré vers la santé (véhicule) | OSM + réseau | OK |
+| `pop_hors_seuil_ecole` | float | Population au-delà du seuil école | WorldPop | OK |
+| `pop_hors_seuil_sante` | float | Population au-delà du seuil santé | WorldPop | OK |
+| `part_hors_seuil_ecole` | float | Part de population hors seuil école | calculé | OK |
+| `part_hors_seuil_sante` | float | Part de population hors seuil santé | calculé | OK |
+| `taux_couverture_osm` | float | Taux de couverture OSM vs listes officielles (F13) | calculé | OK |
 | `score_priorite` | float | Score normalisé entre 0 et 1 | calculé | à définir |
 | `profil` | string | Profil issu du K-means | calculé | à définir |
+
+Les seuils d'accès proviennent de `config.yaml` (`seuils_minutes`) : école à pied
+(30-45 min), santé en véhicule (30-60 min).
+
+L'offre de services (destinations) combine les POI OSM nettoyés
+(`data/interim/poi_ecoles_sante_propres.geojson`) et les points officiels
+géolocalisés du géoportail
+(`data/processed/coordonnees_administrations_al_hoceima.csv`). Le réseau routier
+consommé est celui nettoyé à l'étape 1
+(`data/interim/routes_al_hoceima_propres.parquet`), avec repli sur le brut OSM si
+absent. Le taux de couverture OSM (`taux_couverture_osm`) provient de
+`data/processed/completude_osm_communes.csv`.
 
 ## 4. Contrôles de qualité
 
