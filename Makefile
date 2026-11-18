@@ -24,6 +24,7 @@ run:
 	@echo "Ordre du pipeline : collecte -> nettoyage -> accessibilite -> score -> clustering -> carte/dashboard"
 	$(PYTHON) -m src.collecte
 	$(PYTHON) -m src.nettoyage
+	$(PYTHON) -m src.accessibilite
 
 app:
 	$(PYTHON) -m streamlit run app/app.py
