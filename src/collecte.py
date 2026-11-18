@@ -128,11 +128,32 @@ def extraire_reseau_osm(polygone: BaseGeometry) -> gpd.GeoDataFrame:
     d'entree attendu par ``src/graphe.py`` pour construire le graphe.
     """
     OSM_DIR.mkdir(parents=True, exist_ok=True)
+    if ROUTES_PARQUET.exists() and ROUTES_PARQUET.stat().st_size > 0:
+        logger.info("Reseau OSM deja present, extraction ignoree : %s", ROUTES_PARQUET)
+        return gpd.read_parquet(ROUTES_PARQUET)
     logger.info("Extraction du reseau routier OSM (network_type='all')...")
     graph = ox.graph_from_polygon(polygone, network_type="all", simplify=True)
     _, edges = ox.graph_to_gdfs(graph, nodes=True, edges=True)
     edges = edges.reset_index()
-    edges = _aplatir_colonnes_listes(edges, ["highway", "name", "surface", "oneway"])
+    edges = _aplatir_colonnes_listes(
+        edges,
+        [
+            "osmid",
+            "highway",
+            "name",
+            "surface",
+            "oneway",
+            "reversed",
+            "lanes",
+            "maxspeed",
+            "ref",
+            "junction",
+            "service",
+            "access",
+            "bridge",
+            "tunnel",
+        ],
+    )
     edges = edges.set_crs("EPSG:4326", allow_override=True)
     edges.to_parquet(ROUTES_PARQUET)
     logger.info("Reseau OSM : %d troncons exportes vers %s", len(edges), ROUTES_PARQUET)
@@ -142,6 +163,9 @@ def extraire_reseau_osm(polygone: BaseGeometry) -> gpd.GeoDataFrame:
 def extraire_poi_osm(polygone: BaseGeometry) -> gpd.GeoDataFrame:
     """Extrait les ecoles et centres de sante OSM et les exporte en GeoJSON."""
     OSM_DIR.mkdir(parents=True, exist_ok=True)
+    if POI_GEOJSON.exists() and POI_GEOJSON.stat().st_size > 0:
+        logger.info("POI OSM deja presents, extraction ignoree : %s", POI_GEOJSON)
+        return gpd.read_file(POI_GEOJSON)
     logger.info("Extraction des points d'interet OSM (ecoles, sante)...")
     poi = ox.features_from_polygon(polygone, tags=POI_TAGS)
     poi = poi.reset_index()
@@ -160,9 +184,25 @@ def telecharger_worldpop(url: str = WORLDPOP_URL) -> Path:
 
     logger.info("Telechargement de WorldPop : %s", url)
     requete = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(requete, timeout=120) as reponse:
-        with open(WORLDPOP_TIF, "wb") as fichier:
-            fichier.write(reponse.read())
+    temporaire = WORLDPOP_TIF.with_suffix(".tif.part")
+    with urllib.request.urlopen(requete, timeout=600) as reponse:
+        total = int(reponse.headers.get("Content-Length", 0))
+        with open(temporaire, "wb") as fichier:
+            lu = 0
+            while True:
+                bloc = reponse.read(1024 * 1024)
+                if not bloc:
+                    break
+                fichier.write(bloc)
+                lu += len(bloc)
+                if total:
+                    logger.info(
+                        "WorldPop : %d/%d Mo (%.0f%%)",
+                        lu // 1024 // 1024,
+                        total // 1024 // 1024,
+                        100 * lu / total,
+                    )
+    temporaire.replace(WORLDPOP_TIF)
     logger.info("WorldPop sauvegarde : %s", WORLDPOP_TIF)
     return WORLDPOP_TIF
 
