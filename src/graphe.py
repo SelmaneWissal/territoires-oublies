@@ -24,9 +24,11 @@ import numpy as np
 import osmnx as ox
 import pandas as pd
 import pyproj
-from shapely.geometry import LineString, Point
+from shapely.geometry import LineString
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s"
+)
 logger = logging.getLogger(__name__)
 
 # Profils de vitesses par défaut selon config.yaml et Annexe B
@@ -142,9 +144,9 @@ def assigner_vitesses_et_durees(
     duree_veh_min = []
     for idx, row in gdf.iterrows():
         v = row["vitesse_vehicule_kmh"]
-        l = row["longueur_m"]
+        longueur = row["longueur_m"]
         if pd.notna(v) and v > 0:
-            sec = round(l / (v * 1000.0 / 3600.0), 2)
+            sec = round(longueur / (v * 1000.0 / 3600.0), 2)
             duree_veh_sec.append(sec)
             duree_veh_min.append(round(sec / 60.0, 3))
         else:
@@ -309,7 +311,13 @@ def extraire_sous_graphe_vehicule(G: nx.MultiDiGraph) -> nx.DiGraph:
     for u, v, k, d in G.edges(keys=True, data=True):
         raw_t = d.get("temps_vehicule_min")
         try:
-            t_veh = float(raw_t) if raw_t is not None and str(raw_t).strip() != "" and str(raw_t).lower() != "nan" else None
+            t_veh = (
+                float(raw_t)
+                if raw_t is not None
+                and str(raw_t).strip() != ""
+                and str(raw_t).lower() != "nan"
+                else None
+            )
         except (ValueError, TypeError):
             t_veh = None
 
@@ -342,7 +350,13 @@ def extraire_sous_graphe_marche(G: nx.MultiDiGraph) -> nx.DiGraph:
     for u, v, k, d in G.edges(keys=True, data=True):
         raw_t = d.get("temps_marche_min")
         try:
-            t_mar = float(raw_t) if raw_t is not None and str(raw_t).strip() != "" and str(raw_t).lower() != "nan" else None
+            t_mar = (
+                float(raw_t)
+                if raw_t is not None
+                and str(raw_t).strip() != ""
+                and str(raw_t).lower() != "nan"
+                else None
+            )
         except (ValueError, TypeError):
             t_mar = None
 
