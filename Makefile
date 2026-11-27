@@ -25,6 +25,7 @@ run:
 	$(PYTHON) -m src.collecte
 	$(PYTHON) -m src.nettoyage
 	$(PYTHON) -m src.accessibilite
+	$(PYTHON) -m src.score
 
 app:
 	$(PYTHON) -m streamlit run app/app.py
