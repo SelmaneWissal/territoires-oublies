@@ -160,6 +160,14 @@ def extraire_reseau_osm(polygone: BaseGeometry) -> gpd.GeoDataFrame:
     return edges
 
 
+OVERPASS_MIRRORS = [
+    "https://maps.mail.ru/osm/tools/overpass/api",
+    "https://overpass-api.de/api",
+    "https://overpass.kumi.systems/api",
+    "https://overpass.private.coffee/api",
+]
+
+
 def extraire_poi_osm(polygone: BaseGeometry) -> gpd.GeoDataFrame:
     """Extrait les ecoles et centres de sante OSM et les exporte en GeoJSON."""
     OSM_DIR.mkdir(parents=True, exist_ok=True)
@@ -167,9 +175,36 @@ def extraire_poi_osm(polygone: BaseGeometry) -> gpd.GeoDataFrame:
         logger.info("POI OSM deja presents, extraction ignoree : %s", POI_GEOJSON)
         return gpd.read_file(POI_GEOJSON)
     logger.info("Extraction des points d'interet OSM (ecoles, sante)...")
-    poi = ox.features_from_polygon(polygone, tags=POI_TAGS)
+
+    ancien_url = ox.settings.overpass_url
+    ancien_timeout = ox.settings.requests_timeout
+    ox.settings.requests_timeout = 60
+
+    poi = None
+    derniere_erreur: Optional[Exception] = None
+    try:
+        for miroir in OVERPASS_MIRRORS:
+            ox.settings.overpass_url = miroir
+            try:
+                logger.info("Requete Overpass POI via %s...", miroir)
+                bbox = tuple(polygone.bounds)  # (minx, miny, maxx, maxy)
+                poi = ox.features_from_bbox(bbox, tags=POI_TAGS)
+                break
+            except Exception as erreur:
+                derniere_erreur = erreur
+                logger.warning("Echec Overpass sur %s : %s", miroir, erreur)
+    finally:
+        ox.settings.overpass_url = ancien_url
+        ox.settings.requests_timeout = ancien_timeout
+
+    if poi is None:
+        raise RuntimeError(
+            f"Impossible d'extraire les POI OSM apres essai de {len(OVERPASS_MIRRORS)} miroirs."
+        ) from derniere_erreur
+
     poi = poi.reset_index()
     poi = poi.set_crs("EPSG:4326", allow_override=True)
+    poi = poi[poi.geometry.intersects(polygone)].copy()
     poi.to_file(POI_GEOJSON, driver="GeoJSON")
     logger.info("Points d'interet OSM : %d entites -> %s", len(poi), POI_GEOJSON)
     return poi

@@ -346,6 +346,7 @@ def _commune_par_noeud(
         points, gdf_zone[[nom_col, "geometry"]], how="left", predicate="within"
     )
     jointure = jointure.rename(columns={nom_col: "commune"})
+    jointure = jointure.drop_duplicates(subset=["noeud"], keep="first")
     return jointure[["noeud", "commune"]]
 
 

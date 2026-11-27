@@ -215,7 +215,10 @@ def controler_completude_osm(
         resultat["ecoles_officielles"].fillna(0).astype(int)
     )
     resultat["taux_couverture_osm"] = (
-        (resultat["ecoles_osm"] / resultat["ecoles_officielles"].replace(0, pd.NA))
+        (
+            resultat["ecoles_osm"]
+            / resultat["ecoles_officielles"].replace(0, float("nan"))
+        )
         .clip(upper=1.0)
         .astype(float)
         .round(3)
