@@ -21,7 +21,7 @@ make install
 make run
 ```
 
-Pour l'instant, `make run` affiche l'ordre du pipeline : collecte → nettoyage → accessibilité → score → clustering → carte/dashboard. Les notebooks seront branchés au fur et à mesure de leur implémentation.
+`make run` enchaîne la collecte, le nettoyage, l'accessibilité, le score et le clustering territorial. Les résultats sont exportés dans `data/processed/`, puis restitués par la carte et le tableau de bord (Étape 5).
 
 ```bash
 make lint

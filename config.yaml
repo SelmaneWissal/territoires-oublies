@@ -27,3 +27,13 @@ score:
 clustering:
   k_min: 3  # Nombre minimal de clusters, a valider avec l'encadrant
   k_max: 6  # Nombre maximal de clusters, a valider avec l'encadrant
+  features:
+    - temps_ecole_marche_min
+    - temps_sante_vehicule_min
+    - population
+    - densite_hab_km2
+    - besoins
+  regle_selection: silhouette
+  random_state: 42
+  n_init: 10
+  nb_communes_attendu: 36
