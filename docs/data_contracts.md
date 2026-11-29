@@ -48,8 +48,10 @@ n'est versionnée (voir `.gitignore`) ; les chemins indiquent où les régénér
 | `part_hors_seuil_ecole` | float | Part de population hors seuil école | calculé | OK |
 | `part_hors_seuil_sante` | float | Part de population hors seuil santé | calculé | OK |
 | `taux_couverture_osm` | float | Taux de couverture OSM vs listes officielles (F13) | calculé | OK |
-| `score_priorite` | float | Score normalisé entre 0 et 1 | calculé | à définir |
-| `profil` | string | Profil issu du K-means | calculé | à définir |
+| `densite_hab_km2` | float | Population WorldPop / superficie communale (km²) | calculé | OK |
+| `score_priorite` | float | Score normalisé entre 0 et 1 | calculé | OK |
+| `cluster` | int | Numéro de cluster K-means (k choisi entre 3 et 6) | calculé | OK |
+| `profil` | string | Profil issu du K-means | calculé | OK |
 
 Les seuils d'accès proviennent de `config.yaml` (`seuils_minutes`) : école à pied
 (30-45 min), santé en véhicule (30-60 min).
@@ -62,6 +64,17 @@ consommé est celui nettoyé à l'étape 1
 (`data/interim/routes_al_hoceima_propres.parquet`), avec repli sur le brut OSM si
 absent. Le taux de couverture OSM (`taux_couverture_osm`) provient de
 `data/processed/completude_osm_communes.csv`.
+
+L'étape 4 ajoute `data/processed/communes_clustering.csv` (commune, cluster, profil,
+composantes du score et densité) et `data/processed/diagnostics_clustering.csv`
+(k, inertie, silhouette, k retenu). Les variables standardisées sont le temps
+d'accès à l'école à pied, le temps d'accès à la santé en véhicule, la population,
+la densité et les besoins HCP. La densité est calculée après reprojection des
+limites communales en EPSG:32630. Les profils sont nommés à partir des
+centroïdes : « enclavée et peuplée », « enclavée et dispersée », « besoins
+socio-économiques élevés », « mieux desservie », « mieux desservie et dense »
+et « vulnérabilité intermédiaire ».
+Le GeoJSON d'accessibilité est enrichi lorsqu'il est présent.
 
 ## 4. Contrôles de qualité
 
