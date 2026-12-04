@@ -1,0 +1,9 @@
+# Dépendances minimales du tableau de bord seul (sans osmnx/geopandas).
+# Installation : pip install -r requirements-app.txt
+# Streamlit >= 1.45 est nécessaire pour afficher les cartes Plotly (MapLibre).
+streamlit==1.45.1
+plotly==5.24.1
+pandas>=2.2,<3
+numpy>=1.26
+scikit-learn>=1.5
+PyYAML>=6.0

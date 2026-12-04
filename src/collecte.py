@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
+import time
 import urllib.request
 from pathlib import Path
 from typing import Iterable, Optional
@@ -121,6 +123,99 @@ def preparer_limites() -> None:
     prepare_geojson.download_and_process()
 
 
+OVERPASS_MIRRORS = [
+    "https://overpass.private.coffee/api",
+    "https://overpass.kumi.systems/api",
+    "https://maps.mail.ru/osm/tools/overpass/api",
+    "https://overpass-api.de/api",
+]
+TENTATIVES_PAR_MIROIR = 3
+ATTENTE_INITIALE_S = 15
+# Petites requetes : la zone est decoupee en tuiles d'environ 150 km2.
+# Les miroirs refusent les grosses requetes et les timeouts trop longs.
+TAILLE_TUILE_M2 = 150_000_000
+TIMEOUT_OVERPASS_S = 120
+# Messages qui signalent une base Overpass cassee : inutile de reessayer.
+ERREURS_SERVEUR_CASSE = ("open64", "osm3s_osm_base", "Unix_Socket", "<!DOCTYPE")
+
+# --- Solution de secours sans Overpass : extrait Geofabrik du Maroc ----------
+GEOFABRIK_URL = "https://download.geofabrik.de/africa/morocco-latest.osm.pbf"
+PBF_MAROC = OSM_DIR / "morocco-latest.osm.pbf"
+
+
+def _resume_erreur(erreur: Exception) -> str:
+    """Extrait le message utile d'une erreur Overpass (souvent une page HTML)."""
+    texte = str(erreur)
+    trouve = re.findall(r"<strong[^>]*>(?:Error|Erreur)</strong>:?([^<]+)", texte)
+    if trouve:
+        return "Overpass : " + " | ".join(t.strip() for t in trouve)[:300]
+    texte = re.sub(r"<[^>]+>", " ", texte)
+    return re.sub(r"\s+", " ", texte).strip()[:300]
+
+
+def _requete_overpass(fonction, description: str):
+    """Execute une requete osmnx en essayant plusieurs serveurs Overpass.
+
+    - la zone est decoupee en petites tuiles (``TAILLE_TUILE_M2``) ;
+    - chaque miroir est essaye ``TENTATIVES_PAR_MIROIR`` fois avec une attente
+      croissante ;
+    - les tuiles deja telechargees restent dans le cache osmnx (dossier
+      ``cache/``), donc une relance reprend la ou elle s'est arretee.
+    """
+    sauvegarde = {
+        "overpass_url": ox.settings.overpass_url,
+        "requests_timeout": ox.settings.requests_timeout,
+        "overpass_rate_limit": ox.settings.overpass_rate_limit,
+        "max_query_area_size": ox.settings.max_query_area_size,
+        "use_cache": ox.settings.use_cache,
+    }
+    ox.settings.requests_timeout = TIMEOUT_OVERPASS_S
+    ox.settings.overpass_rate_limit = False
+    ox.settings.max_query_area_size = TAILLE_TUILE_M2
+    ox.settings.use_cache = True
+    attente = ATTENTE_INITIALE_S
+    derniere_erreur: Optional[Exception] = None
+    try:
+        for miroir in OVERPASS_MIRRORS:
+            ox.settings.overpass_url = miroir
+            for essai in range(1, TENTATIVES_PAR_MIROIR + 1):
+                try:
+                    logger.info(
+                        "%s via %s (essai %d/%d)...",
+                        description,
+                        miroir,
+                        essai,
+                        TENTATIVES_PAR_MIROIR,
+                    )
+                    return fonction()
+                except Exception as erreur:  # noqa: BLE001 - erreurs reseau variees
+                    derniere_erreur = erreur
+                    resume = _resume_erreur(erreur)
+                    if any(m in resume for m in ERREURS_SERVEUR_CASSE):
+                        logger.warning(
+                            "Serveur %s hors service (%s) : serveur suivant.",
+                            miroir,
+                            resume,
+                        )
+                        break
+                    logger.warning(
+                        "Echec sur %s : %s. Nouvel essai dans %d s.",
+                        miroir,
+                        resume,
+                        attente,
+                    )
+                    time.sleep(attente)
+                    attente = min(attente * 2, 90)
+    finally:
+        for cle, valeur in sauvegarde.items():
+            setattr(ox.settings, cle, valeur)
+    raise RuntimeError(
+        f"{description} : echec sur les {len(OVERPASS_MIRRORS)} serveurs Overpass. "
+        "Solution : recuperer data/raw/osm/routes_al_hoceima.parquet aupres d'un "
+        "membre de l'equipe et le copier dans data/raw/osm/."
+    ) from derniere_erreur
+
+
 def extraire_reseau_osm(polygone: BaseGeometry) -> gpd.GeoDataFrame:
     """Extrait le reseau routier OSM (toutes voies) et l'exporte en parquet.
 
@@ -132,7 +227,10 @@ def extraire_reseau_osm(polygone: BaseGeometry) -> gpd.GeoDataFrame:
         logger.info("Reseau OSM deja present, extraction ignoree : %s", ROUTES_PARQUET)
         return gpd.read_parquet(ROUTES_PARQUET)
     logger.info("Extraction du reseau routier OSM (network_type='all')...")
-    graph = ox.graph_from_polygon(polygone, network_type="all", simplify=True)
+    graph = _requete_overpass(
+        lambda: ox.graph_from_polygon(polygone, network_type="all", simplify=True),
+        "Reseau routier OSM",
+    )
     _, edges = ox.graph_to_gdfs(graph, nodes=True, edges=True)
     edges = edges.reset_index()
     edges = _aplatir_colonnes_listes(
@@ -160,14 +258,6 @@ def extraire_reseau_osm(polygone: BaseGeometry) -> gpd.GeoDataFrame:
     return edges
 
 
-OVERPASS_MIRRORS = [
-    "https://maps.mail.ru/osm/tools/overpass/api",
-    "https://overpass-api.de/api",
-    "https://overpass.kumi.systems/api",
-    "https://overpass.private.coffee/api",
-]
-
-
 def extraire_poi_osm(polygone: BaseGeometry) -> gpd.GeoDataFrame:
     """Extrait les ecoles et centres de sante OSM et les exporte en GeoJSON."""
     OSM_DIR.mkdir(parents=True, exist_ok=True)
@@ -176,31 +266,11 @@ def extraire_poi_osm(polygone: BaseGeometry) -> gpd.GeoDataFrame:
         return gpd.read_file(POI_GEOJSON)
     logger.info("Extraction des points d'interet OSM (ecoles, sante)...")
 
-    ancien_url = ox.settings.overpass_url
-    ancien_timeout = ox.settings.requests_timeout
-    ox.settings.requests_timeout = 60
-
-    poi = None
-    derniere_erreur: Optional[Exception] = None
-    try:
-        for miroir in OVERPASS_MIRRORS:
-            ox.settings.overpass_url = miroir
-            try:
-                logger.info("Requete Overpass POI via %s...", miroir)
-                bbox = tuple(polygone.bounds)  # (minx, miny, maxx, maxy)
-                poi = ox.features_from_bbox(bbox, tags=POI_TAGS)
-                break
-            except Exception as erreur:
-                derniere_erreur = erreur
-                logger.warning("Echec Overpass sur %s : %s", miroir, erreur)
-    finally:
-        ox.settings.overpass_url = ancien_url
-        ox.settings.requests_timeout = ancien_timeout
-
-    if poi is None:
-        raise RuntimeError(
-            f"Impossible d'extraire les POI OSM apres essai de {len(OVERPASS_MIRRORS)} miroirs."
-        ) from derniere_erreur
+    bbox = tuple(polygone.bounds)  # (minx, miny, maxx, maxy)
+    poi = _requete_overpass(
+        lambda: ox.features_from_bbox(bbox, tags=POI_TAGS),
+        "Points d'interet OSM",
+    )
 
     poi = poi.reset_index()
     poi = poi.set_crs("EPSG:4326", allow_override=True)
@@ -208,6 +278,124 @@ def extraire_poi_osm(polygone: BaseGeometry) -> gpd.GeoDataFrame:
     poi.to_file(POI_GEOJSON, driver="GeoJSON")
     logger.info("Points d'interet OSM : %d entites -> %s", len(poi), POI_GEOJSON)
     return poi
+
+
+def telecharger_pbf(url: str = GEOFABRIK_URL) -> Path:
+    """Telecharge l'extrait OpenStreetMap du Maroc (Geofabrik, environ 250 Mo)."""
+    OSM_DIR.mkdir(parents=True, exist_ok=True)
+    if PBF_MAROC.exists() and PBF_MAROC.stat().st_size > 1_000_000:
+        logger.info("Extrait Geofabrik deja present : %s", PBF_MAROC)
+        return PBF_MAROC
+    logger.info("Telechargement de l'extrait Geofabrik : %s", url)
+    requete = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    temporaire = PBF_MAROC.with_suffix(".part")
+    with urllib.request.urlopen(requete, timeout=600) as reponse:
+        total = int(reponse.headers.get("Content-Length", 0))
+        lu, dernier = 0, -10
+        with open(temporaire, "wb") as fichier:
+            while bloc := reponse.read(1024 * 1024):
+                fichier.write(bloc)
+                lu += len(bloc)
+                if total and 100 * lu // total >= dernier + 10:
+                    dernier = 100 * lu // total
+                    logger.info("Geofabrik : %d/%d Mo", lu >> 20, total >> 20)
+    temporaire.replace(PBF_MAROC)
+    return PBF_MAROC
+
+
+def extraire_depuis_pbf(
+    polygone: BaseGeometry, chemin_pbf: Optional[Path] = None
+) -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame]:
+    """Extrait routes et POI de la zone depuis un fichier .osm.pbf (sans Overpass).
+
+    Necessite ``pip install osmium`` (roues disponibles pour Windows et
+    Python 3.10 a 3.14).
+    """
+    import osmium
+    from shapely.geometry import LineString, Point
+
+    if ROUTES_PARQUET.exists() and POI_GEOJSON.exists():
+        logger.info("Routes et POI OSM deja presents, extraction ignoree.")
+        return gpd.read_parquet(ROUTES_PARQUET), gpd.read_file(POI_GEOJSON)
+    chemin_pbf = Path(chemin_pbf or telecharger_pbf())
+    minx, miny, maxx, maxy = polygone.bounds
+    marge = 0.02
+    minx, miny, maxx, maxy = minx - marge, miny - marge, maxx + marge, maxy + marge
+
+    def dans_bbox(lon: float, lat: float) -> bool:
+        return minx <= lon <= maxx and miny <= lat <= maxy
+
+    amenites = set(POI_TAGS["amenity"])
+    routes, poi = [], []
+    logger.info("Lecture de %s (quelques minutes)...", chemin_pbf)
+    processeur = (
+        osmium.FileProcessor(str(chemin_pbf))
+        .with_locations()
+        .with_filter(osmium.filter.KeyFilter("highway", "amenity", "healthcare"))
+    )
+    for obj in processeur:
+        tags = obj.tags
+        amenity = tags.get("amenity")
+        est_poi = amenity in amenites or "healthcare" in tags
+        if obj.is_node():
+            if est_poi and dans_bbox(obj.location.lon, obj.location.lat):
+                poi.append(
+                    {
+                        "osmid": obj.id,
+                        "element": "node",
+                        "amenity": amenity,
+                        "healthcare": tags.get("healthcare"),
+                        "name": tags.get("name"),
+                        "geometry": Point(obj.location.lon, obj.location.lat),
+                    }
+                )
+        elif obj.is_way():
+            coords = [(n.lon, n.lat) for n in obj.nodes if n.location.valid()]
+            if len(coords) < 2 or not any(dans_bbox(x, y) for x, y in coords):
+                continue
+            if "highway" in tags:
+                routes.append(
+                    {
+                        "osmid": obj.id,
+                        "highway": tags.get("highway"),
+                        "name": tags.get("name"),
+                        "surface": tags.get("surface"),
+                        "oneway": tags.get("oneway"),
+                        "maxspeed": tags.get("maxspeed"),
+                        "ref": tags.get("ref"),
+                        "geometry": LineString(coords),
+                    }
+                )
+            if est_poi:
+                xs, ys = zip(*coords)
+                poi.append(
+                    {
+                        "osmid": obj.id,
+                        "element": "way",
+                        "amenity": amenity,
+                        "healthcare": tags.get("healthcare"),
+                        "name": tags.get("name"),
+                        "geometry": Point(sum(xs) / len(xs), sum(ys) / len(ys)),
+                    }
+                )
+
+    gdf_routes = gpd.GeoDataFrame(routes, geometry="geometry", crs="EPSG:4326")
+    gdf_routes = gdf_routes[gdf_routes.geometry.intersects(polygone)].copy()
+    gdf_poi = gpd.GeoDataFrame(poi, geometry="geometry", crs="EPSG:4326")
+    if not gdf_poi.empty:
+        gdf_poi = gdf_poi[gdf_poi.geometry.intersects(polygone)].copy()
+
+    OSM_DIR.mkdir(parents=True, exist_ok=True)
+    gdf_routes.to_parquet(ROUTES_PARQUET)
+    gdf_poi.to_file(POI_GEOJSON, driver="GeoJSON")
+    logger.info(
+        "Extrait Geofabrik : %d troncons -> %s, %d POI -> %s",
+        len(gdf_routes),
+        ROUTES_PARQUET,
+        len(gdf_poi),
+        POI_GEOJSON,
+    )
+    return gdf_routes, gdf_poi
 
 
 def telecharger_worldpop(url: str = WORLDPOP_URL) -> Path:
@@ -273,19 +461,37 @@ def agreger_population_communes(
     return resultat
 
 
-def executer_collecte(tout: bool = False) -> None:
+def executer_collecte(tout: bool = False, pbf: bool = False) -> None:
     """Execute la chaine de collecte complete pour la zone pilote."""
     if tout:
-        collecter_hcp()
-        collecter_etablissements_officiels()
-        preparer_limites()
+        # Chaque sous-etape est sautee si son fichier de sortie existe deja.
+        if Path("data/processed/hcp_communes_al_hoceima_rgph2024.csv").exists():
+            logger.info("HCP deja collecte, etape ignoree.")
+        else:
+            collecter_hcp()
+        if Path("data/processed/etablissements_officiels_al_hoceima.csv").exists():
+            logger.info("Listes officielles deja presentes, etape ignoree.")
+        else:
+            collecter_etablissements_officiels()
+        if ZONE_GEOJSON.exists():
+            logger.info("Contours communaux deja presents, etape ignoree.")
+        else:
+            preparer_limites()
 
     gdf_zone = charger_zone_etude()
     logger.info("Zone d'etude : %d communes", len(gdf_zone))
     polygone = polygone_zone(gdf_zone)
 
-    extraire_reseau_osm(polygone)
-    extraire_poi_osm(polygone)
+    if pbf:
+        extraire_depuis_pbf(polygone)
+    else:
+        try:
+            extraire_reseau_osm(polygone)
+            extraire_poi_osm(polygone)
+        except RuntimeError as erreur:
+            logger.warning("%s", erreur)
+            logger.warning("Overpass indisponible : bascule sur l'extrait Geofabrik.")
+            extraire_depuis_pbf(polygone)
 
     try:
         telecharger_worldpop()
@@ -304,8 +510,13 @@ def main() -> None:
         action="store_true",
         help="Importe aussi HCP, listes officielles et contours communaux.",
     )
+    parser.add_argument(
+        "--pbf",
+        action="store_true",
+        help="Routes et POI depuis l'extrait Geofabrik du Maroc, sans Overpass.",
+    )
     args = parser.parse_args()
-    executer_collecte(tout=args.tout)
+    executer_collecte(tout=args.tout, pbf=args.pbf)
 
 
 if __name__ == "__main__":
