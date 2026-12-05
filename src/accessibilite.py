@@ -56,6 +56,8 @@ SORTIE_GEOJSON = Path("data/processed/communes_accessibilite.geojson")
 
 MODES = {"marche": "temps_marche_min", "vehicule": "temps_vehicule_min"}
 SERVICES = ("ecole", "sante")
+# Couples (service, mode) retenus pour la population hors seuil (Annexe B).
+MODE_REFERENCE = {("ecole", "marche"), ("sante", "vehicule")}
 
 MOTS_ECOLE = (
     "ecole",
@@ -408,8 +410,12 @@ def construire_tableau_accessibilite(
             demande[col] = temps
             agrege = agreger_par_commune(demande, col, seuils[(service, mode)])
             resultat[f"temps_{service}_{mode}_min"] = agrege["temps_moyen_pondere"]
-            resultat[f"pop_hors_seuil_{service}"] = agrege["pop_hors_seuil"]
-            resultat[f"part_hors_seuil_{service}"] = agrege["part_hors_seuil"]
+            # Population hors seuil : uniquement pour le mode de reference du
+            # cahier des charges (ecole a pied, sante en vehicule). Sans ce filtre,
+            # le mode vehicule ecrasait la valeur de l'ecole a pied.
+            if (service, mode) in MODE_REFERENCE:
+                resultat[f"pop_hors_seuil_{service}"] = agrege["pop_hors_seuil"]
+                resultat[f"part_hors_seuil_{service}"] = agrege["part_hors_seuil"]
 
     population = demande.groupby("commune")["population"].sum().rename("population")
     resultat = resultat.join(population)
