@@ -38,9 +38,22 @@ FICHIERS = {
     "sensibilite": "sensibilite_poids.csv",
     "completude": "completude_osm_communes.csv",
     "limites": "limites_communes_al_hoceima.geojson",
+    "officiels": "coordonnees_administrations_al_hoceima.csv",
+    "routes_geojson": "routes_structurantes.geojson",
 }
 
 COMMUNES_URBAINES = {"al hoceima", "imzouren", "bni bouayach", "ajdir", "targuist"}
+MOTS_ECOLE = ("ecole", "lycee", "college", "scolaire", "enseignement", "cpge", "bts")
+MOTS_SANTE = (
+    "sante",
+    "hopital",
+    "medical",
+    "dispensaire",
+    "clinique",
+    "centre de sante",
+    "csr",
+    "csu",
+)
 
 
 @dataclass
@@ -52,6 +65,10 @@ class Donnees:
     config: dict
     demo: bool
     sources: dict = field(default_factory=dict)
+    equipements: pd.DataFrame = field(default_factory=pd.DataFrame)
+    routes: dict[str, tuple[list[float | None], list[float | None]]] = field(
+        default_factory=dict
+    )
 
 
 def charger_config() -> dict:
@@ -212,6 +229,185 @@ def _generer_demo(gj: dict) -> pd.DataFrame:
     return calculs.ajouter_composantes(pd.DataFrame(lignes))
 
 
+def _classer_libelle_service(libelle: object) -> str | None:
+    texte = calculs.normaliser_nom(libelle)
+    if any(m in texte for m in MOTS_SANTE):
+        return "Centre de santé"
+    if any(m in texte for m in MOTS_ECOLE):
+        return "École"
+    return None
+
+
+def _point_geojson(geom: dict | None) -> tuple[float, float] | None:
+    """Extrait (lon, lat) d'un Point, Polygon ou MultiPolygon sans Shapely."""
+    if not geom or not geom.get("coordinates"):
+        return None
+    gtype = geom.get("type")
+    coords = geom["coordinates"]
+    if gtype == "Point":
+        return float(coords[0]), float(coords[1])
+    if gtype == "Polygon" and coords[0]:
+        pts = coords[0]
+        return (
+            sum(float(p[0]) for p in pts) / len(pts),
+            sum(float(p[1]) for p in pts) / len(pts),
+        )
+    if gtype == "MultiPolygon" and coords[0] and coords[0][0]:
+        pts = coords[0][0]
+        return (
+            sum(float(p[0]) for p in pts) / len(pts),
+            sum(float(p[1]) for p in pts) / len(pts),
+        )
+    return None
+
+
+def _charger_equipements_reels() -> pd.DataFrame:
+    lignes: list[dict[str, object]] = []
+    poi_path = RACINE / "data" / "interim" / "poi_ecoles_sante_propres.geojson"
+    if poi_path.exists():
+        with open(poi_path, encoding="utf-8") as f:
+            gj = json.load(f)
+        for feat in gj.get("features", []):
+            pt = _point_geojson(feat.get("geometry"))
+            if pt is None:
+                continue
+            props = feat.get("properties") or {}
+            cat = props.get("categorie_service")
+            lib_cat = (
+                "École"
+                if cat == "ecole"
+                else "Centre de santé"
+                if cat == "sante"
+                else None
+            )
+            if lib_cat is None:
+                continue
+            nom = props.get("name:fr") or props.get("name") or f"{lib_cat} (OSM)"
+            lignes.append(
+                {
+                    "nom": str(nom),
+                    "categorie": lib_cat,
+                    "source": "OSM",
+                    "lon": pt[0],
+                    "lat": pt[1],
+                }
+            )
+
+    off_df = _lire_csv("officiels")
+    if off_df is not None:
+        col_lon = next((c for c in off_df.columns if c.lower() == "longitude"), None)
+        col_lat = next((c for c in off_df.columns if c.lower() == "latitude"), None)
+        col_nom = next(
+            (c for c in off_df.columns if "nom" in c.lower()), off_df.columns[0]
+        )
+        if col_lon and col_lat:
+            for _, row in off_df.dropna(subset=[col_lon, col_lat]).iterrows():
+                lib_cat = _classer_libelle_service(row[col_nom])
+                if lib_cat is None:
+                    continue
+                lignes.append(
+                    {
+                        "nom": str(row[col_nom]),
+                        "categorie": lib_cat,
+                        "source": "Officiel",
+                        "lon": float(row[col_lon]),
+                        "lat": float(row[col_lat]),
+                    }
+                )
+    return pd.DataFrame(lignes)
+
+
+def _generer_equipements_demo(communes: pd.DataFrame) -> pd.DataFrame:
+    rng = np.random.default_rng(2026)
+    lignes: list[dict[str, object]] = []
+    for _, r in communes.iterrows():
+        for cat in ("École", "Centre de santé"):
+            lignes.append(
+                {
+                    "nom": f"{cat} - {r['commune']} (démo)",
+                    "categorie": cat,
+                    "source": "Démo",
+                    "lon": float(r["lon"]) + float(rng.normal(0, 0.008)),
+                    "lat": float(r["lat"]) + float(rng.normal(0, 0.008)),
+                }
+            )
+    return pd.DataFrame(lignes)
+
+
+def _ajouter_ligne_coords(
+    lats: list[float | None],
+    lons: list[float | None],
+    coords: list[list[float]],
+) -> None:
+    if not coords:
+        return
+    for pt in coords:
+        lons.append(float(pt[0]))
+        lats.append(float(pt[1]))
+    lons.append(None)
+    lats.append(None)
+
+
+def _charger_routes_reelles() -> dict[
+    str, tuple[list[float | None], list[float | None]]
+]:
+    principales = {"trunk", "trunk_link", "primary", "primary_link"}
+    secondaires = {"secondary", "secondary_link", "tertiary", "tertiary_link"}
+    out: dict[str, tuple[list[float | None], list[float | None]]] = {
+        "principales": ([], []),
+        "secondaires": ([], []),
+    }
+
+    gj_path = DOSSIER / FICHIERS["routes_geojson"]
+    if gj_path.exists():
+        with open(gj_path, encoding="utf-8") as f:
+            gj = json.load(f)
+        for feat in gj.get("features", []):
+            hw = str((feat.get("properties") or {}).get("highway", ""))
+            geom = feat.get("geometry") or {}
+            if hw in principales:
+                lats, lons = out["principales"]
+            elif hw in secondaires:
+                lats, lons = out["secondaires"]
+            else:
+                continue
+            if geom.get("type") == "LineString":
+                _ajouter_ligne_coords(lats, lons, geom.get("coordinates", []))
+            elif geom.get("type") == "MultiLineString":
+                for part in geom.get("coordinates", []):
+                    _ajouter_ligne_coords(lats, lons, part)
+        return {k: v for k, v in out.items() if v[0]}
+
+    parquet_path = RACINE / "data" / "interim" / "routes_al_hoceima_propres.parquet"
+    if parquet_path.exists():
+        try:
+            import geopandas as gpd
+
+            gdf = gpd.read_parquet(parquet_path)
+            if gdf.crs is not None:
+                gdf = gdf.to_crs("EPSG:4326")
+            cibles = principales | secondaires
+            gdf = gdf[gdf["highway"].isin(cibles)].copy()
+            gdf[gdf.geometry.name] = gdf.geometry.simplify(0.0005)
+            for _, row in gdf.iterrows():
+                hw = str(row["highway"])
+                geom = row[gdf.geometry.name]
+                if geom is None or geom.is_empty:
+                    continue
+                lats, lons = (
+                    out["principales"] if hw in principales else out["secondaires"]
+                )
+                if geom.geom_type == "LineString":
+                    _ajouter_ligne_coords(lats, lons, list(geom.coords))
+                elif geom.geom_type == "MultiLineString":
+                    for part in geom.geoms:
+                        _ajouter_ligne_coords(lats, lons, list(part.coords))
+            return {k: v for k, v in out.items() if v[0]}
+        except ImportError:
+            return {}
+    return {}
+
+
 # --- Assemblage ---------------------------------------------------------------
 def charger() -> Donnees:
     config = charger_config()
@@ -280,6 +476,10 @@ def charger() -> Donnees:
         sources["sensibilite"] = FICHIERS["sensibilite"]
 
     df["profil"] = df["profil"].fillna("non classée")
+    equipements = (
+        _generer_equipements_demo(df) if demo else _charger_equipements_reels()
+    )
+    routes = {} if demo else _charger_routes_reelles()
     return Donnees(
         communes=df,
         geojson=gj,
@@ -288,4 +488,6 @@ def charger() -> Donnees:
         config=config,
         demo=demo,
         sources=sources,
+        equipements=equipements,
+        routes=routes,
     )

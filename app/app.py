@@ -38,7 +38,11 @@ COULEUR_COMPOSANTES = {
 
 pio.templates["to"] = go.layout.Template(
     layout=go.Layout(
-        font={"family": "Inter, Segoe UI, sans-serif", "size": 13, "color": ENCRE},
+        font={
+            "family": "Roboto, Segoe UI, Arial, sans-serif",
+            "size": 13,
+            "color": ENCRE,
+        },
         paper_bgcolor="white",
         plot_bgcolor="white",
         colorway=CATEGORIELLE,
@@ -54,35 +58,52 @@ pio.templates.default = "to"
 st.markdown(
     f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-html, body, [class*="css"], .stMarkdown, .stText {{ font-family: 'Inter', 'Segoe UI', sans-serif; }}
+@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap');
+html, body, [class*="css"], .stMarkdown, .stText {{ font-family: 'Roboto', 'Segoe UI', Arial, sans-serif; }}
 #MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"] {{ visibility: hidden; }}
 .block-container {{ padding-top: 3.4rem; padding-bottom: 2rem; max-width: 1400px; }}
 .bandeau {{
   background: linear-gradient(90deg, {NAVY} 0%, #2d5282 100%);
   color: #fff; border-radius: 10px; padding: 22px 28px; margin-bottom: 18px;
 }}
-.bandeau h1 {{ color: #fff; font-size: 1.75rem; font-weight: 700; margin: 0; padding: 0; }}
-.bandeau p {{ color: #d6e0ee; margin: 6px 0 0 0; font-size: 0.95rem; }}
+.bandeau h1 {{ color: #fff; font-size: 1.65rem; font-weight: 700; margin: 0; padding: 0; }}
+.bandeau p {{ color: #d6e0ee; margin: 6px 0 0 0; font-size: 0.98rem; }}
 .etiquette {{
-  display: inline-block; font-size: 0.75rem; font-weight: 600; letter-spacing: .04em;
-  text-transform: uppercase; padding: 3px 10px; border-radius: 999px; margin-top: 12px;
+  display: inline-block; font-size: 0.8rem; font-weight: 600;
+  padding: 4px 12px; border-radius: 999px; margin-top: 12px;
 }}
 .etiquette.reel {{ background: #dcfce7; color: #166534; }}
 .etiquette.demo {{ background: #fef3c7; color: #92400e; }}
+.kpi-grille {{
+  display: grid; gap: 14px; align-items: stretch; margin-bottom: 14px;
+}}
+.kpi-grille.cols-5 {{ grid-template-columns: repeat(5, minmax(0, 1fr)); }}
+.kpi-grille.cols-4 {{ grid-template-columns: repeat(4, minmax(0, 1fr)); }}
+.kpi-grille.cols-3 {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
+@media (max-width: 1024px) {{
+  .kpi-grille.cols-5, .kpi-grille.cols-4, .kpi-grille.cols-3 {{
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }}
+}}
+@media (max-width: 600px) {{
+  .kpi-grille.cols-5, .kpi-grille.cols-4, .kpi-grille.cols-3 {{
+    grid-template-columns: 1fr;
+  }}
+}}
 .carte-kpi {{
   background: #fff; border: 1px solid {GRILLE}; border-left: 4px solid {NAVY};
-  border-radius: 8px; padding: 14px 16px; min-height: 118px;
+  border-radius: 8px; padding: 14px 14px; min-height: 118px;
+  display: flex; flex-direction: column; height: 100%; box-sizing: border-box;
 }}
-.carte-kpi .lib {{ color: {GRIS}; font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }}
-.carte-kpi .val {{ color: {ENCRE}; font-size: 1.7rem; font-weight: 700; line-height: 1.2; margin-top: 4px; }}
-.carte-kpi .sous {{ color: {GRIS}; font-size: 0.82rem; margin-top: 2px; }}
+.carte-kpi .lib {{ color: {GRIS}; font-size: 0.84rem; font-weight: 600; line-height: 1.3; min-height: 2.6em; }}
+.carte-kpi .val {{ color: {ENCRE}; font-size: 1.55rem; font-weight: 700; line-height: 1.25; margin-top: 6px; }}
+.carte-kpi .sous {{ color: {GRIS}; font-size: 0.83rem; line-height: 1.35; margin-top: auto; padding-top: 8px; }}
 .stTabs [data-baseweb="tab-list"] {{ gap: 4px; border-bottom: 1px solid {GRILLE}; }}
-.stTabs [data-baseweb="tab"] {{ font-weight: 500; padding: 10px 16px; }}
-.stTabs [aria-selected="true"] {{ color: {NAVY}; }}
+.stTabs [data-baseweb="tab"] {{ font-weight: 500; font-size: 0.95rem; padding: 10px 16px; }}
+.stTabs [aria-selected="true"] {{ color: {NAVY}; font-weight: 700; }}
 section[data-testid="stSidebar"] {{ background: #f7f9fc; border-right: 1px solid {GRILLE}; }}
-section[data-testid="stSidebar"] h2 {{ font-size: 0.8rem; text-transform: uppercase; letter-spacing: .05em; color: {GRIS}; margin-top: 1rem; }}
-.note {{ color: {GRIS}; font-size: 0.85rem; }}
+section[data-testid="stSidebar"] h2 {{ font-size: 0.95rem; font-weight: 700; color: {NAVY}; margin-top: 1rem; }}
+.note {{ color: {GRIS}; font-size: 0.88rem; }}
 h3 {{ font-weight: 600; color: {ENCRE}; }}
 </style>
 """,
@@ -123,11 +144,24 @@ def fmt_int(x: float) -> str:
     return "-" if pd.isna(x) else f"{x:,.0f}".replace(",", " ")
 
 
-def kpi(col, libelle: str, valeur: str, sous: str = "") -> None:
-    taille = "" if len(valeur) <= 12 else " style='font-size:1.15rem;padding-top:6px'"
-    col.markdown(
+def _kpi_html(libelle: str, valeur: str, sous: str = "") -> str:
+    taille = "" if len(valeur) <= 12 else " style='font-size:1.15rem;padding-top:4px'"
+    return (
         f'<div class="carte-kpi"><div class="lib">{libelle}</div>'
-        f'<div class="val"{taille}>{valeur}</div><div class="sous">{sous}</div></div>',
+        f'<div class="val"{taille}>{valeur}</div><div class="sous">{sous}</div></div>'
+    )
+
+
+def kpi(col, libelle: str, valeur: str, sous: str = "") -> None:
+    col.markdown(_kpi_html(libelle, valeur, sous), unsafe_allow_html=True)
+
+
+def kpi_row(items: list[tuple[str, str, str]]) -> None:
+    cartes = "".join(
+        _kpi_html(libelle, valeur, sous) for libelle, valeur, sous in items
+    )
+    st.markdown(
+        f'<div class="kpi-grille cols-{len(items)}">{cartes}</div>',
         unsafe_allow_html=True,
     )
 
@@ -143,6 +177,8 @@ def charger():
         d.config,
         d.demo,
         d.sources,
+        d.equipements,
+        d.routes,
     )
 
 
@@ -151,7 +187,17 @@ def sensibilite_cache(df_comp: pd.DataFrame, ref: tuple[float, float, float]):
     return calculs.sensibilite(df_comp, ref)
 
 
-communes, geojson_txt, diagnostics, sens_pipeline, config, demo, sources = charger()
+(
+    communes,
+    geojson_txt,
+    diagnostics,
+    sens_pipeline,
+    config,
+    demo,
+    sources,
+    equipements,
+    routes,
+) = charger()
 geojson = json.loads(geojson_txt)
 _pts = [
     pt
@@ -179,7 +225,7 @@ W_DEFAUT = (
 with st.sidebar:
     st.markdown(
         f"<div style='font-weight:700;font-size:1.15rem;color:{NAVY}'>Territoires oubliés</div>"
-        f"<div class='note'>Province d'Al Hoceïma, 36 communes</div>",
+        f"<div class='note'>Province d'Al Hoceïma</div>",
         unsafe_allow_html=True,
     )
 
@@ -197,6 +243,18 @@ with st.sidebar:
         st.rerun()
 
     st.header("Filtres")
+    seuil_e_cfg = float(cfg_seuils.get("ecole_pied_max", 45))
+    seuil_s_cfg = float(cfg_seuils.get("sante_vehicule_max", 60))
+    vue_rapide = st.selectbox(
+        "Vue décisionnelle rapide",
+        [
+            "Toutes les communes",
+            f"Enclavement école (> {seuil_e_cfg:.0f} min à pied)",
+            f"Enclavement santé (> {seuil_s_cfg:.0f} min en véhicule)",
+            "Urgence critique (score ≥ 0,60)",
+            "Couverture OSM faible (< 50 %)",
+        ],
+    )
     profils_dispo = sorted(communes["profil"].dropna().unique())
     profils = st.multiselect("Profil", profils_dispo, default=profils_dispo)
     types = st.multiselect(
@@ -206,6 +264,30 @@ with st.sidebar:
     pop_min = st.slider("Population minimale", 0, pop_max, 0, step=500)
     top_n = st.slider("Communes prioritaires affichées", 3, 20, 10)
 
+    with st.expander("Seuils avancés (temps, score, OSM)"):
+        score_min = st.slider("Score de priorité minimal", 0.0, 1.0, 0.0, step=0.05)
+        t_ecole_max_val = int(
+            np.ceil(max(60.0, float(communes["temps_ecole_marche_min"].max())))
+        )
+        t_ecole_min = st.slider(
+            "Temps min. école à pied (min)", 0, t_ecole_max_val, 0, step=5
+        )
+        t_sante_max_val = int(
+            np.ceil(max(60.0, float(communes["temps_sante_vehicule_min"].max())))
+        )
+        t_sante_min = st.slider(
+            "Temps min. santé en véhicule (min)", 0, t_sante_max_val, 0, step=5
+        )
+        filtre_osm = st.selectbox(
+            "Fiabilité OSM (F13)",
+            [
+                "Toutes",
+                "Faible (< 50 %) — à auditer",
+                "Moyenne à élevée (≥ 50 %)",
+                "Élevée (≥ 80 %)",
+            ],
+        )
+
 # --- Calculs ------------------------------------------------------------------
 scores = calculs.scorer(communes, w1, w2, w3)
 ref = calculs.scorer(communes, *W_DEFAUT)[["commune", "rang_priorite"]].rename(
@@ -213,17 +295,36 @@ ref = calculs.scorer(communes, *W_DEFAUT)[["commune", "rang_priorite"]].rename(
 )
 scores = scores.merge(ref, on="commune")
 scores["evolution_rang"] = scores["rang_reference"] - scores["rang_priorite"]
-filtre = scores[
+
+masque_filtre = (
     scores["profil"].isin(profils)
     & scores["type_commune"].isin(types)
     & (scores["population"] >= pop_min)
-].sort_values("rang_priorite")
+    & (scores["score_priorite"] >= score_min)
+    & (scores["temps_ecole_marche_min"] >= t_ecole_min)
+    & (scores["temps_sante_vehicule_min"] >= t_sante_min)
+)
+if vue_rapide.startswith("Enclavement école"):
+    masque_filtre &= scores["temps_ecole_marche_min"] > seuil_e_cfg
+elif vue_rapide.startswith("Enclavement santé"):
+    masque_filtre &= scores["temps_sante_vehicule_min"] > seuil_s_cfg
+elif vue_rapide.startswith("Urgence critique"):
+    masque_filtre &= scores["score_priorite"] >= 0.60
+elif vue_rapide.startswith("Couverture OSM faible"):
+    masque_filtre &= scores["taux_couverture_osm"].fillna(1.0) < 0.50
+
+if filtre_osm.startswith("Faible"):
+    masque_filtre &= scores["taux_couverture_osm"].fillna(1.0) < 0.50
+elif filtre_osm.startswith("Moyenne"):
+    masque_filtre &= scores["taux_couverture_osm"].fillna(0.0) >= 0.50
+elif filtre_osm.startswith("Élevée"):
+    masque_filtre &= scores["taux_couverture_osm"].fillna(0.0) >= 0.80
+
+filtre = scores[masque_filtre].sort_values("rang_priorite")
 
 # --- En-tête ------------------------------------------------------------------
 etiquette = (
-    '<span class="etiquette demo">Données de démonstration</span>'
-    if demo
-    else '<span class="etiquette reel">Résultats du pipeline</span>'
+    '<span class="etiquette demo">Données de démonstration</span>' if demo else ""
 )
 st.markdown(
     f"""<div class="bandeau"><h1>Territoires oubliés</h1>
@@ -245,28 +346,27 @@ hors_e = filtre["pop_hors_seuil_ecole"].sum()
 hors_s = filtre["pop_hors_seuil_sante"].sum()
 seuil_e = cfg_seuils.get("ecole_pied_max", 45)
 seuil_s = cfg_seuils.get("sante_vehicule_max", 60)
-k1, k2, k3, k4, k5 = st.columns(5)
-kpi(k1, "Communes", f"{len(filtre)} / {len(scores)}", "après filtres")
-kpi(k2, "Population", fmt_int(pop_tot), "estimation WorldPop")
-kpi(
-    k3,
-    "Hors seuil école",
-    f"{hors_e / pop_tot:.0%}" if pop_tot else "-",
-    f"{fmt_int(hors_e)} hab., plus de {seuil_e} min à pied",
+kpi_row(
+    [
+        ("Communes", f"{len(filtre)} / {len(scores)}", "après filtres"),
+        ("Population", fmt_int(pop_tot), "estimation WorldPop"),
+        (
+            "Hors seuil école",
+            f"{hors_e / pop_tot:.0%}" if pop_tot else "-",
+            f"{fmt_int(hors_e)} hab., plus de {seuil_e} min à pied",
+        ),
+        (
+            "Hors seuil santé",
+            f"{hors_s / pop_tot:.0%}" if pop_tot else "-",
+            f"{fmt_int(hors_s)} hab., plus de {seuil_s} min en véhicule",
+        ),
+        (
+            "Commune prioritaire",
+            filtre.iloc[0]["commune"],
+            f"score {filtre.iloc[0]['score_priorite']:.2f}",
+        ),
+    ]
 )
-kpi(
-    k4,
-    "Hors seuil santé",
-    f"{hors_s / pop_tot:.0%}" if pop_tot else "-",
-    f"{fmt_int(hors_s)} hab., plus de {seuil_s} min en véhicule",
-)
-kpi(
-    k5,
-    "Commune prioritaire",
-    filtre.iloc[0]["commune"],
-    f"score {filtre.iloc[0]['score_priorite']:.2f}",
-)
-st.write("")
 
 onglets = st.tabs(
     [
@@ -276,6 +376,7 @@ onglets = st.tabs(
         "Sensibilité",
         "Profils",
         "Fiche commune",
+        "Simulation & Décision",
         "Méthode et export",
     ]
 )
@@ -322,6 +423,26 @@ with onglets[0]:
             }.get,
         )
         montrer_top = st.checkbox(f"Numéroter le top {top_n}", value=True)
+        st.markdown("**Équipements et voirie**")
+        montrer_ecoles = st.checkbox(
+            "Afficher les écoles",
+            value=True,
+            disabled=equipements.empty,
+        )
+        montrer_sante = st.checkbox(
+            "Afficher les centres de santé",
+            value=True,
+            disabled=equipements.empty,
+        )
+        montrer_routes = st.checkbox(
+            "Afficher les routes structurantes",
+            value=bool(routes),
+            disabled=not bool(routes),
+        )
+        if not equipements.empty:
+            nb_e = int((equipements["categorie"] == "École").sum())
+            nb_s = int((equipements["categorie"] == "Centre de santé").sum())
+            st.caption(f"Équipements chargés : {nb_e} écoles, {nb_s} centres de santé.")
         st.markdown(
             "<p class='note'>Survol : détail de la commune. "
             "Gris : commune exclue par les filtres.</p>",
@@ -381,6 +502,52 @@ with onglets[0]:
                     hovertemplate="%{text} (exclue)<extra></extra>",
                 )
             )
+        if montrer_routes and routes:
+            for cle_r, nom_r, couleur_r, larg_r in (
+                ("secondaires", "Routes secondaires / tertiaires", "#64748b", 1.5),
+                ("principales", "Routes nationales / primaires", "#b91c1c", 2.5),
+            ):
+                if cle_r in routes:
+                    lats_r, lons_r = routes[cle_r]
+                    fig.add_trace(
+                        go.Scattermap(
+                            lat=lats_r,
+                            lon=lons_r,
+                            mode="lines",
+                            line={"width": larg_r, "color": couleur_r},
+                            name=nom_r,
+                            hoverinfo="skip",
+                            opacity=0.85,
+                        )
+                    )
+        if not equipements.empty:
+            for cat, afficher, couleur_pt, taille_pt in (
+                ("École", montrer_ecoles, "#059669", 7),
+                ("Centre de santé", montrer_sante, "#dc2626", 9),
+            ):
+                if afficher:
+                    sous = equipements[equipements["categorie"] == cat]
+                    if not sous.empty:
+                        fig.add_trace(
+                            go.Scattermap(
+                                lat=sous["lat"],
+                                lon=sous["lon"],
+                                mode="markers",
+                                marker={
+                                    "size": taille_pt,
+                                    "color": couleur_pt,
+                                    "opacity": 0.9,
+                                },
+                                name=cat,
+                                customdata=sous[["source"]],
+                                text=sous["nom"],
+                                hovertemplate=(
+                                    "<b>%{text}</b><br>"
+                                    + cat
+                                    + " · Source : %{customdata[0]}<extra></extra>"
+                                ),
+                            )
+                        )
         if montrer_top:
             top = filtre.head(top_n)
             fig.add_trace(
@@ -399,7 +566,14 @@ with onglets[0]:
         fig.update_layout(
             height=620,
             margin={"l": 0, "r": 0, "t": 0, "b": 0},
-            legend={"title": None, "bgcolor": "rgba(255,255,255,0.85)"},
+            legend={
+                "title": None,
+                "x": 0.01,
+                "y": 0.99,
+                "xanchor": "left",
+                "yanchor": "top",
+                "bgcolor": "rgba(255,255,255,0.88)",
+            },
             coloraxis_colorbar={
                 "x": 0.99,
                 "xanchor": "right",
@@ -578,26 +752,25 @@ with onglets[3]:
         (round(n1, 4), round(n2, 4), round(n3, 4)),
     )
     toujours_top5 = stab[stab["top5_frequence_pct"] == 100].index.tolist()
-    s1, s2, s3 = st.columns(3)
-    kpi(
-        s1,
-        "Spearman moyen",
-        f"{scen['correlation_spearman'].mean():.2f}",
-        "1 = même classement",
+    kpi_row(
+        [
+            (
+                "Spearman moyen",
+                f"{scen['correlation_spearman'].mean():.2f}",
+                "1 = même classement",
+            ),
+            (
+                "Spearman minimum",
+                f"{scen['correlation_spearman'].min():.2f}",
+                "pire scénario",
+            ),
+            (
+                "Toujours dans le top 5",
+                str(len(toujours_top5)),
+                ", ".join(toujours_top5) if toujours_top5 else "aucune commune",
+            ),
+        ]
     )
-    kpi(
-        s2,
-        "Spearman minimum",
-        f"{scen['correlation_spearman'].min():.2f}",
-        "pire scénario",
-    )
-    kpi(
-        s3,
-        "Toujours dans le top 5",
-        str(len(toujours_top5)),
-        ", ".join(toujours_top5) if toujours_top5 else "aucune commune",
-    )
-    st.write("")
 
     a, b = st.columns(2)
     with a:
@@ -778,22 +951,22 @@ with onglets[5]:
         f"profil {r['profil']} · commune {r['type_commune']}</p>",
         unsafe_allow_html=True,
     )
-    m1, m2, m3, m4 = st.columns(4)
-    kpi(m1, "Score", f"{r['score_priorite']:.2f}", f"rang {int(r['rang_priorite'])}")
-    kpi(
-        m2,
-        "École à pied",
-        f"{r['temps_ecole_marche_min']:.0f} min",
-        f"médiane {scores['temps_ecole_marche_min'].median():.0f} min",
+    kpi_row(
+        [
+            ("Score", f"{r['score_priorite']:.2f}", f"rang {int(r['rang_priorite'])}"),
+            (
+                "École à pied",
+                f"{r['temps_ecole_marche_min']:.0f} min",
+                f"médiane {scores['temps_ecole_marche_min'].median():.0f} min",
+            ),
+            (
+                "Santé en véhicule",
+                f"{r['temps_sante_vehicule_min']:.0f} min",
+                f"médiane {scores['temps_sante_vehicule_min'].median():.0f} min",
+            ),
+            ("Population", fmt_int(r["population"]), "estimation WorldPop"),
+        ]
     )
-    kpi(
-        m3,
-        "Santé en véhicule",
-        f"{r['temps_sante_vehicule_min']:.0f} min",
-        f"médiane {scores['temps_sante_vehicule_min'].median():.0f} min",
-    )
-    kpi(m4, "Population", fmt_int(r["population"]), "estimation WorldPop")
-    st.write("")
 
     indicateurs = [
         "temps_ecole_marche_min",
@@ -860,9 +1033,165 @@ with onglets[5]:
                 f"{conf:.0%}",
                 f"confiance {niveau} : part des écoles officielles présentes dans OSM",
             )
+        st.write("")
+        st.markdown("**Recommandations d'intervention**")
+        for rec in calculs.recommander_actions(r, seuil_e, seuil_s):
+            st.markdown(f"- **[{rec['priorite']}] {rec['domaine']} :** {rec['action']}")
+
+# --- Simulation & Décision ----------------------------------------------------
+with onglets[6]:
+    st.subheader("Simulateur d'impact décisionnel (What-If)")
+    st.markdown(
+        "<p class='note'>Simulez l'effet d'une intervention locale (ouverture d'un service, "
+        "transport scolaire, piste goudronnée ou programme social) sur le score, le rang provincial "
+        "et le nombre d'habitants sortis du hors-seuil.</p>",
+        unsafe_allow_html=True,
+    )
+
+    cible = st.selectbox(
+        "Commune cible à désenclaver",
+        scores.sort_values("rang_priorite")["commune"],
+        key="sim_commune",
+    )
+    r_cible = scores.set_index("commune").loc[cible]
+
+    with st.expander("Recommandations automatiques pour cette commune", expanded=True):
+        for rec in calculs.recommander_actions(r_cible, seuil_e, seuil_s):
+            st.markdown(f"- **[{rec['priorite']}] {rec['domaine']} :** {rec['action']}")
+
+    sc1, sc2, sc3, sc4 = st.columns(4)
+    red_ecole = sc1.slider("Réduction temps école (%)", 0, 80, 30, step=5)
+    red_sante = sc2.slider("Réduction temps santé (%)", 0, 80, 30, step=5)
+    red_route = sc3.slider("Réduction distance route (%)", 0, 80, 0, step=5)
+    red_besoins = sc4.slider("Réduction besoins HCP (%)", 0, 50, 0, step=5)
+
+    df_av, df_ap, sim_res = calculs.simuler_intervention(
+        communes,
+        cible,
+        w1,
+        w2,
+        w3,
+        reduction_ecole_pct=red_ecole,
+        reduction_sante_pct=red_sante,
+        reduction_route_pct=red_route,
+        reduction_besoins_pct=red_besoins,
+    )
+
+    places = int(sim_res["places_sorties_urgence"])
+    sous_rang = (
+        "rang inchangé"
+        if places == 0
+        else f"{places:+d} place{'s' if abs(places) > 1 else ''} hors de l'urgence"
+    )
+    kpi_row(
+        [
+            (
+                "Score simulé",
+                f"{sim_res['score_avant']:.2f} → {sim_res['score_apres']:.2f}",
+                f"variation : {sim_res['delta_score']:+.2f}",
+            ),
+            (
+                "Rang provincial",
+                f"#{sim_res['rang_avant']} → #{sim_res['rang_apres']}",
+                sous_rang,
+            ),
+            (
+                "Habitants désenclavés (école)",
+                fmt_int(sim_res["habitants_sauves_ecole"]),
+                f"{sim_res['temps_ecole_avant']:.0f} → {sim_res['temps_ecole_apres']:.0f} min à pied",
+            ),
+            (
+                "Habitants désenclavés (santé)",
+                fmt_int(sim_res["habitants_sauves_sante"]),
+                f"{sim_res['temps_sante_avant']:.0f} → {sim_res['temps_sante_apres']:.0f} min en véhicule",
+            ),
+        ]
+    )
+
+    g1, g2 = st.columns(2)
+    with g1:
+        row_av = df_av.loc[df_av["commune"] == cible].iloc[0]
+        row_ap = df_ap.loc[df_ap["commune"] == cible].iloc[0]
+        comp_sim = pd.DataFrame(
+            {
+                "Indicateur": [
+                    "Difficulté d'accès",
+                    "Population concernée",
+                    "Besoins",
+                    "Score global",
+                ],
+                "Avant": [
+                    row_av["difficulte_acces"],
+                    row_av["population_concernee"],
+                    row_av["besoins"],
+                    row_av["score_priorite"],
+                ],
+                "Après simulation": [
+                    row_ap["difficulte_acces"],
+                    row_ap["population_concernee"],
+                    row_ap["besoins"],
+                    row_ap["score_priorite"],
+                ],
+            }
+        ).melt(id_vars="Indicateur", var_name="Scénario", value_name="Valeur")
+        fig_sim = px.bar(
+            comp_sim,
+            x="Indicateur",
+            y="Valeur",
+            color="Scénario",
+            barmode="group",
+            color_discrete_map={"Avant": "#94a3b8", "Après simulation": "#2a9d8f"},
+            range_y=[0, 1.05],
+            text_auto=".2f",
+            title=f"Profil avant / après — {cible}",
+        )
+        fig_sim.update_layout(
+            height=360, legend={"title": None, "orientation": "h", "y": 1.08}
+        )
+        st.plotly_chart(fig_sim, use_container_width=True)
+
+    with g2:
+        top_sim = (
+            df_ap[
+                [
+                    "rang_priorite",
+                    "commune",
+                    "score_priorite",
+                    "difficulte_acces",
+                    "population_concernee",
+                ]
+            ]
+            .sort_values("rang_priorite")
+            .head(12)
+        )
+        st.markdown("**Nouveau Top 12 provincial après intervention**")
+        st.dataframe(
+            top_sim,
+            hide_index=True,
+            use_container_width=True,
+            height=330,
+            column_config={
+                "rang_priorite": st.column_config.NumberColumn("Rang", format="%d"),
+                "commune": "Commune",
+                "score_priorite": st.column_config.ProgressColumn(
+                    "Score", min_value=0, max_value=1, format="%.2f"
+                ),
+                "difficulte_acces": st.column_config.NumberColumn(
+                    "Accès", format="%.2f"
+                ),
+                "population_concernee": st.column_config.NumberColumn(
+                    "Pop.", format="%.2f"
+                ),
+            },
+        )
+    st.caption(
+        "Méthode de simulation : la réduction de population hors seuil est estimée "
+        "proportionnellement à la baisse du temps d'accès moyen ; les bornes min-max "
+        "restent fixées sur la province initiale."
+    )
 
 # --- Méthode et export --------------------------------------------------------
-with onglets[6]:
+with onglets[7]:
     st.subheader("Calcul du score")
     st.latex(
         r"\text{Score} = w_1 \cdot \text{Accès} + w_2 \cdot \text{Population} + w_3 \cdot \text{Besoins}"
@@ -931,7 +1260,7 @@ Transport collectif et saisonnalité non pris en compte.
 
 st.markdown(
     f"<hr style='border:none;border-top:1px solid {GRILLE};margin-top:2rem'>"
-    "<p class='note'>Territoires oubliés · Khallou Yousra, Wissal Selmane, Hafsa El Mahdi · "
+    "<p class='note'>Territoires oubliés · Nexus · "
     "ENSA Al Hoceima · Datathon Data-Territoires 2026</p>",
     unsafe_allow_html=True,
 )

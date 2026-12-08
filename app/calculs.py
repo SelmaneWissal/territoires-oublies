@@ -47,6 +47,20 @@ def minmax(series: pd.Series) -> pd.Series:
     return ((s - lo) / (hi - lo)).round(4)
 
 
+def minmax_borne(series: pd.Series, ref: pd.Series) -> pd.Series:
+    """Normalisation min-max bornée sur les extrêmes de référence (pour simulation)."""
+    s = pd.to_numeric(series, errors="coerce").astype(float)
+    r = pd.to_numeric(ref, errors="coerce").astype(float)
+    med = r.median()
+    fill = 0.0 if np.isnan(med) else med
+    s = s.fillna(fill)
+    r = r.fillna(fill)
+    lo, hi = r.min(), r.max()
+    if np.isclose(lo, hi):
+        return pd.Series(0.0, index=s.index)
+    return ((s - lo) / (hi - lo)).clip(0.0, 1.0).round(4)
+
+
 # --- Composantes du score (copie fidèle de src/score.py) ----------------------
 def composante_acces(df: pd.DataFrame) -> pd.Series:
     t_ecole = df["temps_ecole_marche_min"].copy()
@@ -232,3 +246,244 @@ def kmeans_profils(
     out = pd.DataFrame({"commune": df["commune"].values, "cluster": m.labels_})
     out["profil"] = out["cluster"].map(noms)
     return out, diag
+
+
+# --- Valeur ajoutée décisionnelle : recommandations & simulation What-If ------
+def recommander_actions(
+    ligne: pd.Series,
+    seuil_ecole: float = 45.0,
+    seuil_sante: float = 60.0,
+) -> list[dict[str, str]]:
+    """Génère des recommandations d'intervention ciblées pour une commune."""
+    actions: list[dict[str, str]] = []
+
+    t_ecole = float(ligne.get("temps_ecole_marche_min", 0.0) or 0.0)
+    part_ecole = float(ligne.get("part_hors_seuil_ecole", 0.0) or 0.0)
+    pop_ecole = float(ligne.get("pop_hors_seuil_ecole", 0.0) or 0.0)
+    if t_ecole > seuil_ecole or part_ecole >= 0.40:
+        actions.append(
+            {
+                "domaine": "Éducation & mobilité scolaire",
+                "priorite": "Critique" if t_ecole > seuil_ecole else "Élevée",
+                "action": (
+                    f"Déployer du transport scolaire rural, une annexe scolaire ou "
+                    f"sécuriser les cheminements piétons ({t_ecole:.0f} min en moyenne, "
+                    f"{pop_ecole:,.0f} hab. hors seuil)."
+                ).replace(",", " "),
+            }
+        )
+
+    t_sante = float(ligne.get("temps_sante_vehicule_min", 0.0) or 0.0)
+    part_sante = float(ligne.get("part_hors_seuil_sante", 0.0) or 0.0)
+    pop_sante = float(ligne.get("pop_hors_seuil_sante", 0.0) or 0.0)
+    if t_sante > seuil_sante or part_sante >= 0.40:
+        actions.append(
+            {
+                "domaine": "Santé de proximité",
+                "priorite": "Critique" if t_sante > seuil_sante else "Élevée",
+                "action": (
+                    f"Déployer une unité médicale mobile ou renforcer un dispensaire "
+                    f"rural ({t_sante:.0f} min en véhicule, {pop_sante:,.0f} hab. hors seuil)."
+                ).replace(",", " "),
+            }
+        )
+
+    dist = float(ligne.get("distance_route_goudronnee_km", 0.0) or 0.0)
+    if dist >= 3.0:
+        actions.append(
+            {
+                "domaine": "Désenclavement routier",
+                "priorite": "Élevée" if dist >= 5.0 else "Modérée",
+                "action": (
+                    f"Aménager ou goudronner les pistes rurales prioritaires "
+                    f"(distance moyenne au réseau goudronné : {dist:.1f} km)."
+                ),
+            }
+        )
+
+    besoins = float(ligne.get("besoins", 0.0) or 0.0)
+    eau = float(ligne.get("part_eau_courante_pct", 100.0) or 100.0)
+    alpha = float(ligne.get("taux_analphabetisme_10_plus_pct", 0.0) or 0.0)
+    if besoins >= 0.60:
+        actions.append(
+            {
+                "domaine": "Vulnérabilité socio-économique",
+                "priorite": "Élevée",
+                "action": (
+                    f"Coupler l'accès physique à un programme social : raccordement AEP "
+                    f"({eau:.0f} % d'eau courante) et alphabétisation ({alpha:.0f} %)."
+                ),
+            }
+        )
+
+    couv = ligne.get("taux_couverture_osm", np.nan)
+    if pd.notna(couv) and float(couv) < 0.50:
+        actions.append(
+            {
+                "domaine": "Fiabilité des données (F13)",
+                "priorite": "Vérification",
+                "action": (
+                    f"Couverture OSM faible ({float(couv):.0%}) : effectuer une "
+                    f"vérification terrain des équipements locaux avant décision budgétaire."
+                ),
+            }
+        )
+
+    if not actions:
+        actions.append(
+            {
+                "domaine": "Suivi territorial",
+                "priorite": "Maintien",
+                "action": (
+                    "Commune relativement bien desservie : maintenir la capacité des "
+                    "équipements et suivre l'évolution démographique."
+                ),
+            }
+        )
+    return actions
+
+
+def _composante_acces_simulee(sim: pd.DataFrame, ref: pd.DataFrame) -> pd.Series:
+    def _ecole(df: pd.DataFrame) -> pd.Series:
+        t = df["temps_ecole_marche_min"].copy()
+        if t.isna().any():
+            m = ref["temps_ecole_marche_min"].max()
+            t = t.fillna(m * 1.2 if m > 0 else 60.0)
+        return t
+
+    t_sim, t_ref = _ecole(sim), _ecole(ref)
+    acces_e_ref = 0.5 * minmax(t_ref) + 0.5 * minmax(ref["part_hors_seuil_ecole"])
+    acces_e_sim = 0.5 * minmax_borne(t_sim, t_ref) + 0.5 * minmax_borne(
+        sim["part_hors_seuil_ecole"], ref["part_hors_seuil_ecole"]
+    )
+    acces_s_ref = 0.5 * minmax(ref["temps_sante_vehicule_min"]) + 0.5 * minmax(
+        ref["part_hors_seuil_sante"]
+    )
+    acces_s_sim = 0.5 * minmax_borne(
+        sim["temps_sante_vehicule_min"], ref["temps_sante_vehicule_min"]
+    ) + 0.5 * minmax_borne(sim["part_hors_seuil_sante"], ref["part_hors_seuil_sante"])
+
+    d_ref = ref["distance_route_goudronnee_km"].fillna(0.0)
+    d_sim = sim["distance_route_goudronnee_km"].fillna(0.0)
+    brut_ref = 0.35 * acces_e_ref + 0.45 * acces_s_ref + 0.20 * minmax(d_ref)
+    brut_sim = (
+        0.35 * acces_e_sim + 0.45 * acces_s_sim + 0.20 * minmax_borne(d_sim, d_ref)
+    )
+    return minmax_borne(brut_sim, brut_ref)
+
+
+def _composante_pop_simulee(sim: pd.DataFrame, ref: pd.DataFrame) -> pd.Series:
+    brut_ref = (
+        0.40 * minmax(ref["pop_hors_seuil_ecole"])
+        + 0.40 * minmax(ref["pop_hors_seuil_sante"])
+        + 0.20 * minmax(ref["population_rurale"])
+    )
+    brut_sim = (
+        0.40 * minmax_borne(sim["pop_hors_seuil_ecole"], ref["pop_hors_seuil_ecole"])
+        + 0.40 * minmax_borne(sim["pop_hors_seuil_sante"], ref["pop_hors_seuil_sante"])
+        + 0.20 * minmax_borne(sim["population_rurale"], ref["population_rurale"])
+    )
+    return minmax_borne(brut_sim, brut_ref)
+
+
+def simuler_intervention(
+    df: pd.DataFrame,
+    commune_cible: str,
+    w1: float,
+    w2: float,
+    w3: float,
+    reduction_ecole_pct: float = 0.0,
+    reduction_sante_pct: float = 0.0,
+    reduction_route_pct: float = 0.0,
+    reduction_besoins_pct: float = 0.0,
+) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, float | int | str]]:
+    """Simule l'effet d'une intervention territoriale sur une commune cible.
+
+    Les bornes min-max de référence restent fixées sur la situation initiale afin
+    d'isoler strictement le gain de la commune simulée par rapport à la province.
+    """
+    avant = scorer(df, w1, w2, w3).copy()
+    sim = df.copy()
+    for col_num in (
+        "temps_ecole_marche_min",
+        "part_hors_seuil_ecole",
+        "pop_hors_seuil_ecole",
+        "temps_sante_vehicule_min",
+        "part_hors_seuil_sante",
+        "pop_hors_seuil_sante",
+        "distance_route_goudronnee_km",
+        "besoins",
+    ):
+        if col_num in sim.columns:
+            sim[col_num] = pd.to_numeric(sim[col_num], errors="coerce").astype(float)
+    masque = sim["commune"] == commune_cible
+    if not masque.any():
+        raise ValueError(f"Commune introuvable : {commune_cible}")
+
+    fe = max(0.0, 1.0 - reduction_ecole_pct / 100.0)
+    fs = max(0.0, 1.0 - reduction_sante_pct / 100.0)
+    fr = max(0.0, 1.0 - reduction_route_pct / 100.0)
+    fb = max(0.0, 1.0 - reduction_besoins_pct / 100.0)
+
+    sim.loc[masque, "temps_ecole_marche_min"] = (
+        sim.loc[masque, "temps_ecole_marche_min"] * fe
+    )
+    sim.loc[masque, "part_hors_seuil_ecole"] = (
+        sim.loc[masque, "part_hors_seuil_ecole"] * fe
+    ).clip(0.0, 1.0)
+    sim.loc[masque, "pop_hors_seuil_ecole"] = (
+        sim.loc[masque, "pop_hors_seuil_ecole"] * fe
+    )
+
+    sim.loc[masque, "temps_sante_vehicule_min"] = (
+        sim.loc[masque, "temps_sante_vehicule_min"] * fs
+    )
+    sim.loc[masque, "part_hors_seuil_sante"] = (
+        sim.loc[masque, "part_hors_seuil_sante"] * fs
+    ).clip(0.0, 1.0)
+    sim.loc[masque, "pop_hors_seuil_sante"] = (
+        sim.loc[masque, "pop_hors_seuil_sante"] * fs
+    )
+
+    if "distance_route_goudronnee_km" in sim.columns:
+        sim.loc[masque, "distance_route_goudronnee_km"] = (
+            sim.loc[masque, "distance_route_goudronnee_km"] * fr
+        )
+
+    # Recalcule uniquement les composantes affectées pour la commune cible, en
+    # conservant les valeurs de référence des autres communes.
+    acc_sim = _composante_acces_simulee(sim, df)
+    pop_sim = _composante_pop_simulee(sim, df)
+    sim["difficulte_acces"] = avant["difficulte_acces"].values
+    sim["population_concernee"] = avant["population_concernee"].values
+    sim.loc[masque, "difficulte_acces"] = acc_sim.loc[masque].values
+    sim.loc[masque, "population_concernee"] = pop_sim.loc[masque].values
+    sim.loc[masque, "besoins"] = (sim.loc[masque, "besoins"] * fb).round(4)
+
+    apres = scorer(sim, w1, w2, w3).copy()
+
+    r_av = avant.loc[masque].iloc[0]
+    r_ap = apres.loc[masque].iloc[0]
+    resume: dict[str, float | int | str] = {
+        "commune": commune_cible,
+        "score_avant": float(r_av["score_priorite"]),
+        "score_apres": float(r_ap["score_priorite"]),
+        "delta_score": round(
+            float(r_ap["score_priorite"]) - float(r_av["score_priorite"]), 4
+        ),
+        "rang_avant": int(r_av["rang_priorite"]),
+        "rang_apres": int(r_ap["rang_priorite"]),
+        "places_sorties_urgence": int(r_ap["rang_priorite"])
+        - int(r_av["rang_priorite"]),
+        "habitants_sauves_ecole": round(
+            float(r_av["pop_hors_seuil_ecole"]) - float(r_ap["pop_hors_seuil_ecole"])
+        ),
+        "habitants_sauves_sante": round(
+            float(r_av["pop_hors_seuil_sante"]) - float(r_ap["pop_hors_seuil_sante"])
+        ),
+        "temps_ecole_avant": float(r_av["temps_ecole_marche_min"]),
+        "temps_ecole_apres": float(r_ap["temps_ecole_marche_min"]),
+        "temps_sante_avant": float(r_av["temps_sante_vehicule_min"]),
+        "temps_sante_apres": float(r_ap["temps_sante_vehicule_min"]),
+    }
+    return avant, apres, resume
