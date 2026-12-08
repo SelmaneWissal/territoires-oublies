@@ -232,15 +232,21 @@ with st.sidebar:
     st.header("Pondération du score")
     for cle, val in zip(("w1", "w2", "w3"), W_DEFAUT):
         st.session_state.setdefault(cle, val)
+
+    def _reinitialiser_poids() -> None:
+        for cle, val in zip(("w1", "w2", "w3"), W_DEFAUT):
+            st.session_state[cle] = val
+
     w1 = st.slider("Difficulté d'accès (w1)", 0.0, 1.0, step=0.05, key="w1")
     w2 = st.slider("Population concernée (w2)", 0.0, 1.0, step=0.05, key="w2")
     w3 = st.slider("Besoins HCP (w3)", 0.0, 1.0, step=0.05, key="w3")
     n1, n2, n3 = calculs.normaliser_poids(w1, w2, w3)
     st.caption(f"Poids appliqués : {n1:.2f} / {n2:.2f} / {n3:.2f}")
-    if st.button("Poids par défaut", use_container_width=True):
-        for cle, val in zip(("w1", "w2", "w3"), W_DEFAUT):
-            st.session_state[cle] = val
-        st.rerun()
+    st.button(
+        "Poids par défaut",
+        on_click=_reinitialiser_poids,
+        use_container_width=True,
+    )
 
     st.header("Filtres")
     seuil_e_cfg = float(cfg_seuils.get("ecole_pied_max", 45))
@@ -296,16 +302,20 @@ ref = calculs.scorer(communes, *W_DEFAUT)[["commune", "rang_priorite"]].rename(
 scores = scores.merge(ref, on="commune")
 scores["evolution_rang"] = scores["rang_reference"] - scores["rang_priorite"]
 
-masque_filtre = (
-    scores["profil"].isin(profils)
-    & scores["type_commune"].isin(types)
-    & (scores["population"] >= pop_min)
-    & (scores["score_priorite"] >= score_min)
-    & (scores["temps_ecole_marche_min"] >= t_ecole_min)
-    & (scores["temps_sante_vehicule_min"] >= t_sante_min)
-)
+masque_filtre = scores["profil"].isin(profils) & scores["type_commune"].isin(types)
+if pop_min > 0:
+    masque_filtre &= scores["population"] >= pop_min
+if score_min > 0:
+    masque_filtre &= scores["score_priorite"] >= score_min
+if t_ecole_min > 0:
+    masque_filtre &= scores["temps_ecole_marche_min"] >= t_ecole_min
+if t_sante_min > 0:
+    masque_filtre &= scores["temps_sante_vehicule_min"] >= t_sante_min
+
 if vue_rapide.startswith("Enclavement école"):
-    masque_filtre &= scores["temps_ecole_marche_min"] > seuil_e_cfg
+    masque_filtre &= (scores["temps_ecole_marche_min"] > seuil_e_cfg) | (
+        scores["temps_ecole_marche_min"].isna() & (scores["part_hors_seuil_ecole"] > 0)
+    )
 elif vue_rapide.startswith("Enclavement santé"):
     masque_filtre &= scores["temps_sante_vehicule_min"] > seuil_s_cfg
 elif vue_rapide.startswith("Urgence critique"):
