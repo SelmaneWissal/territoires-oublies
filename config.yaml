@@ -1,32 +1,31 @@
-# Hypotheses de calcul du cahier des charges (Annexe B).
-# Chaque valeur est un point de depart : a valider avec l'encadrant.
+# Parametres et hypotheses de calcul du modele (cahier des charges, Annexe B).
 
 crs:
-  travail: "EPSG:32630"  # Projection metrique UTM 30N, a valider avec l'encadrant
+  travail: "EPSG:32630"  # Projection metrique UTM 30N
 
 vitesses_kmh:
-  marche_min: 4  # Vitesse de marche plancher, a valider avec l'encadrant
-  marche_max: 5  # Vitesse de marche plafond, a valider avec l'encadrant
-  vehicule_principale: 60  # Route principale, a valider avec l'encadrant
-  vehicule_secondaire_min: 40  # Route secondaire/tertiaire plancher, a valider avec l'encadrant
-  vehicule_secondaire_max: 50  # Route secondaire/tertiaire plafond, a valider avec l'encadrant
-  piste_min: 15  # Piste (track) plancher, a valider avec l'encadrant
-  piste_max: 20  # Piste (track) plafond, a valider avec l'encadrant
+  marche_min: 4  # Vitesse de marche plancher
+  marche_max: 5  # Vitesse de marche plafond
+  vehicule_principale: 60  # Route principale
+  vehicule_secondaire_min: 40  # Route secondaire/tertiaire plancher
+  vehicule_secondaire_max: 50  # Route secondaire/tertiaire plafond
+  piste_min: 15  # Piste (track) plancher
+  piste_max: 20  # Piste (track) plafond
 
 seuils_minutes:
-  ecole_pied_min: 30  # Seuil bas d'acces a l'ecole a pied, a valider avec l'encadrant
-  ecole_pied_max: 45  # Seuil haut d'acces a l'ecole a pied, a valider avec l'encadrant
-  sante_vehicule_min: 30  # Seuil bas d'acces au centre de sante en vehicule, a valider avec l'encadrant
-  sante_vehicule_max: 60  # Seuil haut d'acces au centre de sante en vehicule, a valider avec l'encadrant
+  ecole_pied_min: 30  # Seuil bas d'acces a l'ecole a pied
+  ecole_pied_max: 45  # Seuil haut d'acces a l'ecole a pied
+  sante_vehicule_min: 30  # Seuil bas d'acces au centre de sante en vehicule
+  sante_vehicule_max: 60  # Seuil haut d'acces au centre de sante en vehicule
 
 score:
-  w1_difficulte_acces: 0.4  # Poids difficulte d'acces, a valider avec l'encadrant
-  w2_population_concernee: 0.4  # Poids population concernee, a valider avec l'encadrant
-  w3_besoins: 0.2  # Poids besoins HCP, a valider avec l'encadrant
+  w1_difficulte_acces: 0.4  # Poids difficulte d'acces
+  w2_population_concernee: 0.4  # Poids population concernee
+  w3_besoins: 0.2  # Poids besoins HCP
 
 clustering:
-  k_min: 3  # Nombre minimal de clusters, a valider avec l'encadrant
-  k_max: 6  # Nombre maximal de clusters, a valider avec l'encadrant
+  k_min: 3  # Nombre minimal de clusters
+  k_max: 6  # Nombre maximal de clusters
   features:
     - temps_ecole_marche_min
     - temps_sante_vehicule_min
